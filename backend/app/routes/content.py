@@ -15,7 +15,8 @@ from ..schemas import (
     GenerationStatusResponse,
     RegenerateDraftRequest,
 )
-from ..services.draft_generator import build_content_title, generate_channel_draft
+from ..services.ai_router import has_configured_ai_provider
+from ..services.draft_generator import build_content_title, generate_channel_draft_with_meta
 from ..services.serializers import content_to_response, generation_to_response
 
 router = APIRouter(prefix="/api/content", tags=["content"])
@@ -40,7 +41,7 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
         req.status = "Processing"
         db.commit()
 
-        if GENERATION_DELAY_SECONDS > 0:
+        if GENERATION_DELAY_SECONDS > 0 and not has_configured_ai_provider():
             time.sleep(GENERATION_DELAY_SECONDS)
 
         campaign = db.get(Campaign, req.campaign_id)
@@ -68,7 +69,7 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
         now_dt_str = _display_datetime()
 
         for channel in req.channels:
-            draft_text = generate_channel_draft(
+            draft_text, provider_name, model_name = generate_channel_draft_with_meta(
                 campaign_name=campaign.campaign_name,
                 product_name=campaign.product_name,
                 product_description=campaign.product_description,
@@ -82,6 +83,7 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
             )
             title = build_content_title(campaign.campaign_name, campaign.product_name, channel)
             prev = existing_by_platform.get(channel)
+            provider_note = f"Request {req.request_id} via {provider_name} ({model_name})"
 
             if prev:
                 prev.request_id = req.request_id
@@ -99,9 +101,9 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
                     *(prev.activity_history or []),
                     {
                         "id": f"act-{uuid.uuid4().hex[:8]}",
-                        "actor": "MarketFlow Backend",
+                        "actor": "MarketFlow AI",
                         "action": "Regenerated campaign draft",
-                        "note": f"Request {req.request_id}",
+                        "note": provider_note,
                         "createdAt": now_dt_str,
                     },
                 ]
@@ -125,9 +127,9 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
                     activity_history=[
                         {
                             "id": f"act-{uuid.uuid4().hex[:8]}",
-                            "actor": "MarketFlow Backend",
+                            "actor": "MarketFlow AI",
                             "action": "Generated draft",
-                            "note": f"Request {req.request_id}",
+                            "note": provider_note,
                             "createdAt": now_dt_str,
                         }
                     ],
@@ -333,18 +335,25 @@ def regenerate_single_draft(
         else campaign.additional_instructions
     )
 
-    new_text = generate_channel_draft(
-        campaign_name=campaign.campaign_name,
-        product_name=campaign.product_name,
-        product_description=campaign.product_description,
-        target_audience=campaign.target_audience,
-        objective=campaign.objective,
-        key_messages=campaign.key_messages,
-        tone=campaign.tone,
-        channel=item.platform,
-        additional_instructions=instructions,
-        variation_index=next_variation,
-    )
+    try:
+        new_text, provider_name, model_name = generate_channel_draft_with_meta(
+            campaign_name=campaign.campaign_name,
+            product_name=campaign.product_name,
+            product_description=campaign.product_description,
+            target_audience=campaign.target_audience,
+            objective=campaign.objective,
+            key_messages=campaign.key_messages,
+            tone=campaign.tone,
+            channel=item.platform,
+            additional_instructions=instructions,
+            variation_index=next_variation,
+            previous_text=item.text,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
 
     item.text = new_text
     item.generated_text = new_text
@@ -355,9 +364,9 @@ def regenerate_single_draft(
         *(item.activity_history or []),
         {
             "id": f"act-{uuid.uuid4().hex[:8]}",
-            "actor": "MarketFlow Backend",
+            "actor": "MarketFlow AI",
             "action": "Regenerated single draft",
-            "note": f"Variation {next_variation + 1}",
+            "note": f"Variation {next_variation + 1} via {provider_name} ({model_name})",
             "createdAt": _display_datetime(),
         },
     ]

@@ -1,5 +1,11 @@
 import re
 
+from .ai_router import (
+    build_user_prompt,
+    generate_with_routing,
+    has_configured_ai_provider,
+)
+
 TONE_OPENERS = {
     "Professional": {
         "LinkedIn": "Introducing a smarter way forward:",
@@ -69,7 +75,7 @@ def _normalize_tones(raw: str | list[str] | None) -> list[str]:
     return []
 
 
-def generate_channel_draft(
+def _generate_template_draft(
     *,
     campaign_name: str,
     product_name: str,
@@ -82,7 +88,7 @@ def generate_channel_draft(
     additional_instructions: str = "",
     variation_index: int = 0,
 ) -> str:
-    """Generates structured template copy per channel using campaign brief details."""
+    """Fallback deterministic template copy when no AI provider keys are configured."""
     product = (product_name or "").strip()
     campaign = (campaign_name or "").strip()
     description = (product_description or "").strip()
@@ -266,3 +272,84 @@ def generate_channel_draft(
             f"Recommended Tone: {tone}{instruction_note}",
         ]
     )
+
+
+def generate_channel_draft_with_meta(
+    *,
+    campaign_name: str,
+    product_name: str,
+    product_description: str,
+    target_audience: str,
+    objective: str,
+    key_messages: str,
+    tone: str | list[str],
+    channel: str,
+    additional_instructions: str = "",
+    variation_index: int = 0,
+    previous_text: str | None = None,
+) -> tuple[str, str, str]:
+    """
+    Generates channel copy using the AI routing chain (NVIDIA -> Gemini -> Mistral -> OpenAI)
+    when provider keys are configured, or falls back to local templates if none exist.
+    Returns (text, provider_name, model_name).
+    """
+    if has_configured_ai_provider():
+        tones = _normalize_tones(tone)
+        user_prompt = build_user_prompt(
+            campaign_name=campaign_name,
+            product_name=product_name,
+            product_description=product_description,
+            target_audience=target_audience,
+            objective=objective,
+            key_messages=key_messages,
+            tones=tones,
+            channel=channel,
+            additional_instructions=additional_instructions,
+            variation_index=variation_index,
+            previous_text=previous_text,
+        )
+        return generate_with_routing(user_prompt)
+
+    template_text = _generate_template_draft(
+        campaign_name=campaign_name,
+        product_name=product_name,
+        product_description=product_description,
+        target_audience=target_audience,
+        objective=objective,
+        key_messages=key_messages,
+        tone=tone,
+        channel=channel,
+        additional_instructions=additional_instructions,
+        variation_index=variation_index,
+    )
+    return template_text, "template", "local"
+
+
+def generate_channel_draft(
+    *,
+    campaign_name: str,
+    product_name: str,
+    product_description: str,
+    target_audience: str,
+    objective: str,
+    key_messages: str,
+    tone: str | list[str],
+    channel: str,
+    additional_instructions: str = "",
+    variation_index: int = 0,
+    previous_text: str | None = None,
+) -> str:
+    text, _, _ = generate_channel_draft_with_meta(
+        campaign_name=campaign_name,
+        product_name=product_name,
+        product_description=product_description,
+        target_audience=target_audience,
+        objective=objective,
+        key_messages=key_messages,
+        tone=tone,
+        channel=channel,
+        additional_instructions=additional_instructions,
+        variation_index=variation_index,
+        previous_text=previous_text,
+    )
+    return text

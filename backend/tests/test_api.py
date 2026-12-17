@@ -10,6 +10,7 @@ import pytest  # noqa: E402
 from app.main import app  # noqa: E402
 from app.database import SessionLocal, init_db  # noqa: E402
 from app.models import Campaign, ContentItem, GenerationRequest  # noqa: E402
+from app.services import draft_generator  # noqa: E402
 
 
 @pytest.fixture()
@@ -54,7 +55,12 @@ def test_invalid_campaign_and_request_ids(client):
     assert resp_req.status_code == 404
 
 
-def test_campaign_generation_approval_queue_and_cleanup(client):
+def test_campaign_generation_approval_queue_and_cleanup(client, monkeypatch):
+    monkeypatch.setattr(
+        draft_generator,
+        "generate_with_routing",
+        lambda prompt: (f"Mock AI copy for test\n\n{prompt[:40]}", "nvidia", "meta/llama-3.1-70b-instruct"),
+    )
     campaign_id = f"cmp-test-{uuid.uuid4().hex[:8]}"
     idem_key = f"idem-{uuid.uuid4().hex}"
 

@@ -9,16 +9,24 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql+psycopg://meridian:meridian_dev@127.0.0.1:5432/marketflow_ai",
 )
-NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "").strip()
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+
+NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview").strip()
+MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "mistral-small-latest").strip()
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+
+AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "45"))
 
 FRONTEND_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "FRONTEND_ORIGINS",
-        "http://localhost:4173,http://127.0.0.1:4173,http://192.168.1.117:4173,http://localhost:5173",
+        "http://localhost:4173,http://localhost:4174,http://127.0.0.1:4173,http://192.168.1.117:4173,http://192.168.1.117:4174,http://localhost:5173",
     ).split(",")
     if origin.strip()
 ]
