@@ -23,9 +23,9 @@ def client():
 @pytest.fixture(autouse=True)
 def preserve_real_google_connection():
     """Preserves any live user Google Calendar connection and content Google links across test runs."""
-    db = SessionLocal()
     snapshot = None
     content_links = []
+    db = SessionLocal()
     try:
         existing = db.get(GoogleCalendarConnection, "default")
         if existing:
@@ -42,19 +42,26 @@ def preserve_real_google_connection():
             (item.content_id, item.google_event_id, item.google_calendar_id)
             for item in db.query(ContentItem).all()
         ]
+    finally:
+        db.close()
+
+    try:
         yield
     finally:
-        for cid, geid, gcid in content_links:
-            row = db.get(ContentItem, cid)
-            if row:
-                row.google_event_id = geid
-                row.google_calendar_id = gcid
-        db.query(GoogleCalendarConnection).delete()
-        db.query(OAuthState).delete()
-        if snapshot:
-            db.add(GoogleCalendarConnection(**snapshot))
-        db.commit()
-        db.close()
+        restore_db = SessionLocal()
+        try:
+            for cid, geid, gcid in content_links:
+                row = restore_db.get(ContentItem, cid)
+                if row:
+                    row.google_event_id = geid
+                    row.google_calendar_id = gcid
+            restore_db.query(GoogleCalendarConnection).delete()
+            restore_db.query(OAuthState).delete()
+            if snapshot:
+                restore_db.add(GoogleCalendarConnection(**snapshot))
+            restore_db.commit()
+        finally:
+            restore_db.close()
 
 
 def _http_resp(status_code: int, payload: dict | None = None):
