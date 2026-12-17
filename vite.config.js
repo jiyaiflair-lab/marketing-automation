@@ -2,11 +2,18 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
-const n8nProxyConfig = {
-  '/api/n8n': {
-    target: 'http://localhost:5678',
+const proxyConfig = {
+  '/api/campaigns': {
+    target: 'http://127.0.0.1:8000',
     changeOrigin: true,
-    rewrite: (path) => path.replace(/^\/api\/n8n/, ''),
+  },
+  '/api/content': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
+  '/api/health': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
   },
 }
 
@@ -14,9 +21,9 @@ const n8nProxyConfig = {
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    proxy: n8nProxyConfig,
+    proxy: proxyConfig,
   },
   preview: {
-    proxy: n8nProxyConfig,
+    proxy: proxyConfig,
   },
 })

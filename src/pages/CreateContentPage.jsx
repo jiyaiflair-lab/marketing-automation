@@ -1,25 +1,35 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CampaignBriefForm } from '../components/create/CampaignBriefForm'
 import { DraftWorkspace } from '../components/create/DraftWorkspace'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useToast } from '../context/ToastContext'
 import { EMPTY_BRIEF } from '../data/briefOptions'
-import { buildContentTitle, generateChannelDraft } from '../services/draftGenerator'
 import {
+  fetchCampaignDetailFromBackend,
+  fetchGenerationStatus,
+  regenerateContentOnBackend,
+  saveCampaignToBackend,
+  triggerContentGeneration,
+} from '../services/apiClient'
+import {
+  createId,
   getActiveCampaignId,
   getCampaignById,
   getContentsByCampaignId,
   markCampaignSubmitted,
   revertToDraftForEdit,
   saveBriefAsDrafts,
-  saveGeneratedCampaignDrafts,
+  saveCampaign,
   setActiveCampaignId,
   submitContentForApproval,
+  syncGeneratedDraftsToCache,
   upsertContent,
 } from '../services/contentStore'
-import { submitCampaignToN8n } from '../services/n8nService'
+import { buildContentTitle, generateChannelDraft } from '../services/draftGenerator'
 import { buildDefaultBrief } from '../services/settingsStore'
+
+const POLL_INTERVAL_MS = 3000
 
 function validateBrief(brief) {
   const nextErrors = {}
@@ -36,7 +46,8 @@ function validateBrief(brief) {
 }
 
 /**
- * Create Content page combining the Campaign Brief form and Draft Workspace.
+ * Create Content page combining Campaign Brief submission, idempotent generation,
+ * 3-second status polling, and the Draft Workspace.
  */
 export function CreateContentPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -44,44 +55,147 @@ export function CreateContentPage() {
 
   const urlCampaignId = searchParams.get('campaignId')
   const urlContentId = searchParams.get('contentId')
+  const urlRequestId = searchParams.get('requestId')
 
   const [brief, setBrief] = useState(() => buildDefaultBrief())
   const [errors, setErrors] = useState({})
   const [drafts, setDrafts] = useState([])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [generationStatus, setGenerationStatus] = useState(null)
+  const [generationError, setGenerationError] = useState(null)
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false)
   const [regenerateTarget, setRegenerateTarget] = useState(null)
   const [unlockEditTarget, setUnlockEditTarget] = useState(null)
   const [unlockedContentId, setUnlockedContentId] = useState(null)
 
-  // Load linked campaign + drafts from URL or active session in localStorage
+  const idempotencyKeyRef = useRef(createId('idem'))
+  const pollTimerRef = useRef(null)
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current) {
+      window.clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => () => stopPolling(), [stopPolling])
+
+  const pollRequestStatus = useCallback(
+    (requestId, campaignId) => {
+      stopPolling()
+      setIsGenerating(true)
+
+      const check = async () => {
+        try {
+          const statusData = await fetchGenerationStatus(requestId)
+          setGenerationStatus(statusData.status)
+
+          if (statusData.status === 'Completed') {
+            stopPolling()
+            const returnedDrafts = syncGeneratedDraftsToCache(statusData.results || [])
+            setDrafts(getContentsByCampaignId(campaignId))
+            setIsGenerating(false)
+            setGenerationError(null)
+            idempotencyKeyRef.current = createId('idem')
+
+            setSearchParams({ campaignId }, { replace: true })
+            showToast({
+              title: 'Drafts generated',
+              description: `Created ${returnedDrafts.length} channel ${
+                returnedDrafts.length === 1 ? 'draft' : 'drafts'
+              }.`,
+              type: 'success',
+            })
+            return
+          }
+
+          if (statusData.status === 'Failed') {
+            stopPolling()
+            setIsGenerating(false)
+            setGenerationError(statusData.error_message || 'Content generation failed.')
+            idempotencyKeyRef.current = createId('idem')
+            setSearchParams({ campaignId }, { replace: true })
+            showToast({
+              title: 'Generation failed',
+              description: statusData.error_message || 'Please try generating again.',
+              type: 'error',
+            })
+            return
+          }
+
+          // Continue polling every 3 seconds while Queued or Processing
+          pollTimerRef.current = window.setTimeout(check, POLL_INTERVAL_MS)
+        } catch (error) {
+          stopPolling()
+          setIsGenerating(false)
+          setGenerationStatus('Failed')
+          setGenerationError(error?.message || 'Unable to check generation status.')
+          showToast({
+            title: 'Status check failed',
+            description: error?.message || 'Lost connection while polling generation status.',
+            type: 'error',
+          })
+        }
+      }
+
+      check()
+    },
+    [setSearchParams, showToast, stopPolling]
+  )
+
+  // Load linked campaign + drafts from PostgreSQL (with local cache fallback)
   useEffect(() => {
+    let cancelled = false
     const targetCampaignId = urlCampaignId || getActiveCampaignId()
+
     if (!targetCampaignId) {
       setBrief(buildDefaultBrief())
       setDrafts([])
       setHasUnsyncedChanges(false)
+      setGenerationStatus(null)
+      setGenerationError(null)
       return
     }
 
-    const storedCampaign = getCampaignById(targetCampaignId)
-    if (storedCampaign) {
-      setBrief({
-        ...EMPTY_BRIEF,
-        ...storedCampaign,
+    const cachedCampaign = getCampaignById(targetCampaignId)
+    if (cachedCampaign) {
+      setBrief({ ...EMPTY_BRIEF, ...cachedCampaign })
+      setDrafts(getContentsByCampaignId(cachedCampaign.campaign_id))
+      setActiveCampaignId(cachedCampaign.campaign_id)
+      setHasUnsyncedChanges(false)
+    }
+
+    fetchCampaignDetailFromBackend(targetCampaignId)
+      .then((detail) => {
+        if (cancelled || !detail?.campaign) return
+        const savedCamp = saveCampaign(detail.campaign)
+        syncGeneratedDraftsToCache(detail.contents || [])
+        setBrief({ ...EMPTY_BRIEF, ...savedCamp })
+        setDrafts(detail.contents || [])
+        setActiveCampaignId(savedCamp.campaign_id)
+        setHasUnsyncedChanges(false)
       })
-      setDrafts(getContentsByCampaignId(storedCampaign.campaign_id))
-      setActiveCampaignId(storedCampaign.campaign_id)
-      setHasUnsyncedChanges(false)
-    } else {
-      setBrief(buildDefaultBrief())
-      setDrafts([])
-      setHasUnsyncedChanges(false)
+      .catch(() => {
+        // Keep local cache if campaign isn't in DB yet
+      })
+
+    return () => {
+      cancelled = true
     }
   }, [urlCampaignId])
 
+  // Resume polling if page was refreshed while a generation request was active
+  useEffect(() => {
+    if (urlRequestId && urlCampaignId) {
+      pollRequestStatus(urlRequestId, urlCampaignId)
+    }
+  }, [urlRequestId, urlCampaignId, pollRequestStatus])
+
   const handleFieldChange = (field, value) => {
+    if (field === 'additionalInstructions') {
+      idempotencyKeyRef.current = createId('idem')
+    }
     setBrief((prev) => {
       if (prev.sheetSynced) setHasUnsyncedChanges(true)
       return { ...prev, [field]: value }
@@ -96,6 +210,7 @@ export function CreateContentPage() {
   }
 
   const handleToggleChannel = (channel) => {
+    idempotencyKeyRef.current = createId('idem')
     setBrief((prev) => {
       if (prev.sheetSynced) setHasUnsyncedChanges(true)
       const exists = prev.channels.includes(channel)
@@ -113,13 +228,18 @@ export function CreateContentPage() {
     }
   }
 
-  const handleSaveBriefAsDraft = () => {
+  const handleSaveBriefAsDraft = async () => {
     const { campaign, drafts: savedDrafts } = saveBriefAsDrafts(brief, drafts)
     setBrief((prev) => ({ ...prev, ...campaign }))
     setActiveCampaignId(campaign.campaign_id)
     setSearchParams({ campaignId: campaign.campaign_id }, { replace: true })
 
-    // Merge saved drafts into current workspace state
+    try {
+      await saveCampaignToBackend({ ...campaign, sheetSynced: Boolean(campaign.sheetSynced) })
+    } catch {
+      // Local draft remains saved even if incomplete fields fail strict backend validation
+    }
+
     if (savedDrafts.length > 0) {
       setDrafts(getContentsByCampaignId(campaign.campaign_id))
     }
@@ -128,8 +248,8 @@ export function CreateContentPage() {
       title: 'Brief saved as draft',
       description:
         savedDrafts.length > 0
-          ? `${campaign.campaignName} and ${savedDrafts.length} channel draft(s) saved to your library.`
-          : `${campaign.campaignName} saved to local storage.`,
+          ? `${campaign.campaignName} and ${savedDrafts.length} channel draft(s) saved.`
+          : `${campaign.campaignName} saved as draft.`,
       type: 'success',
     })
   }
@@ -150,22 +270,26 @@ export function CreateContentPage() {
     setIsSubmitting(true)
 
     try {
-      await submitCampaignToN8n(brief)
-      const syncedCampaign = markCampaignSubmitted(brief)
+      const savedFromDb = await saveCampaignToBackend({
+        ...brief,
+        sheetSynced: true,
+      })
+      const syncedCampaign = markCampaignSubmitted({ ...brief, ...savedFromDb })
       setBrief((prev) => ({ ...prev, ...syncedCampaign }))
       setActiveCampaignId(syncedCampaign.campaign_id)
       setSearchParams({ campaignId: syncedCampaign.campaign_id }, { replace: true })
       setHasUnsyncedChanges(false)
+      idempotencyKeyRef.current = createId('idem')
 
       showToast({
         title: 'Campaign details submitted',
-        description: `${syncedCampaign.campaignName} synced to Google Sheet. Generate Content is now unlocked.`,
+        description: `${syncedCampaign.campaignName} saved to PostgreSQL. Generate Content is now unlocked.`,
         type: 'success',
       })
     } catch (error) {
       showToast({
-        title: 'Webhook submission failed',
-        description: error?.message || 'Unable to submit campaign details to n8n.',
+        title: 'Campaign submission failed',
+        description: error?.message || 'Unable to save campaign details to backend.',
         type: 'error',
       })
     } finally {
@@ -173,15 +297,17 @@ export function CreateContentPage() {
     }
   }
 
-  const handleGenerate = () => {
-    if (!brief.sheetSynced) {
+  const handleGenerate = async () => {
+    if (!brief.sheetSynced || !brief.campaign_id) {
       showToast({
         title: 'Submit campaign details first',
-        description: 'Please submit your campaign brief to Google Sheet before generating content.',
+        description: 'Please submit your campaign brief before generating content.',
         type: 'error',
       })
       return
     }
+
+    if (isGenerating || isSubmitting) return
 
     const validationErrors = validateBrief(brief)
     if (Object.keys(validationErrors).length > 0) {
@@ -196,36 +322,59 @@ export function CreateContentPage() {
 
     setErrors({})
     setIsGenerating(true)
+    setGenerationError(null)
+    setGenerationStatus('Queued')
 
-    window.setTimeout(() => {
-      const generatedItems = brief.channels.map((channel) => ({
-        platform: channel,
-        text: generateChannelDraft(brief, channel, 0),
-        variationIndex: 0,
-      }))
-
-      const { campaign, drafts: savedDrafts } = saveGeneratedCampaignDrafts(brief, generatedItems)
-      setBrief((prev) => ({ ...prev, ...campaign }))
-      setDrafts(savedDrafts)
-      setActiveCampaignId(campaign.campaign_id)
-      setSearchParams({ campaignId: campaign.campaign_id }, { replace: true })
-      setIsGenerating(false)
-
-      showToast({
-        title: 'Drafts generated',
-        description: `Created ${savedDrafts.length} channel ${
-          savedDrafts.length === 1 ? 'draft' : 'drafts'
-        } for ${campaign.campaignName}.`,
-        type: 'success',
+    try {
+      const response = await triggerContentGeneration({
+        campaign_id: brief.campaign_id,
+        channels: brief.channels,
+        additional_instructions: brief.additionalInstructions,
+        idempotency_key: idempotencyKeyRef.current,
       })
-    }, 600)
+
+      setGenerationStatus(response.status)
+
+      if (response.status === 'Completed') {
+        const returnedDrafts = syncGeneratedDraftsToCache(response.results || [])
+        setDrafts(getContentsByCampaignId(brief.campaign_id))
+        setIsGenerating(false)
+        idempotencyKeyRef.current = createId('idem')
+        showToast({
+          title: 'Drafts ready',
+          description: `Loaded ${returnedDrafts.length} generated channel drafts.`,
+          type: 'success',
+        })
+        return
+      }
+
+      setSearchParams(
+        { campaignId: brief.campaign_id, requestId: response.request_id },
+        { replace: true }
+      )
+      pollRequestStatus(response.request_id, brief.campaign_id)
+    } catch (error) {
+      setIsGenerating(false)
+      setGenerationStatus('Failed')
+      setGenerationError(error?.message || 'Unable to trigger content generation.')
+      showToast({
+        title: 'Generation request failed',
+        description: error?.message || 'Could not start content generation.',
+        type: 'error',
+      })
+    }
   }
 
   const handleResetBrief = () => {
+    stopPolling()
     setBrief(buildDefaultBrief())
     setErrors({})
     setDrafts([])
+    setIsGenerating(false)
+    setGenerationStatus(null)
+    setGenerationError(null)
     setHasUnsyncedChanges(false)
+    idempotencyKeyRef.current = createId('idem')
     setActiveCampaignId(null)
     setSearchParams({}, { replace: true })
     showToast({
@@ -245,25 +394,41 @@ export function CreateContentPage() {
     )
   }
 
-  const performRegenerate = (draft) => {
+  const performRegenerate = async (draft) => {
+    try {
+      const updated = await regenerateContentOnBackend(
+        draft.content_id,
+        brief.additionalInstructions
+      )
+      upsertContent(updated, { syncBackend: false })
+      setDrafts((prev) =>
+        prev.map((item) => (item.content_id === updated.content_id ? updated : item))
+      )
+      setRegenerateTarget(null)
+      showToast({
+        title: `${draft.platform} draft regenerated`,
+        description: 'Generated an alternate variation and saved to PostgreSQL.',
+        type: 'info',
+      })
+      return
+    } catch {
+      // Fallback to local template variation if backend is unreachable
+    }
+
     const nextVariation = (draft.variationIndex ?? 0) + 1
-    const effectiveBrief = validateBrief(brief)
-    const sourceBrief =
-      Object.keys(effectiveBrief).length === 0
-        ? brief
-        : {
-            ...EMPTY_BRIEF,
-            campaignName: brief.campaignName || draft.campaignName || 'Campaign Update',
-            productName: brief.productName || draft.campaignName || 'Product',
-            productDescription:
-              brief.productDescription || 'Delivering streamlined value for modern teams.',
-            targetAudience: brief.targetAudience || 'Marketing teams',
-            objective: brief.objective || 'Brand Awareness',
-            tone: brief.tone || 'Professional',
-            keyMessages: brief.keyMessages || '',
-            additionalInstructions: brief.additionalInstructions || '',
-            channels: brief.channels?.length ? brief.channels : [draft.platform],
-          }
+    const sourceBrief = {
+      ...EMPTY_BRIEF,
+      campaignName: brief.campaignName || draft.campaignName || 'Campaign Update',
+      productName: brief.productName || draft.campaignName || 'Product',
+      productDescription:
+        brief.productDescription || 'Delivering streamlined value for modern teams.',
+      targetAudience: brief.targetAudience || 'Marketing teams',
+      objective: brief.objective || 'Brand Awareness',
+      tone: brief.tone || 'Professional',
+      keyMessages: brief.keyMessages || '',
+      additionalInstructions: brief.additionalInstructions || '',
+      channels: brief.channels?.length ? brief.channels : [draft.platform],
+    }
 
     const newText = generateChannelDraft(sourceBrief, draft.platform, nextVariation)
     const updated = upsertContent({
@@ -381,6 +546,8 @@ export function CreateContentPage() {
         campaignName={brief.campaignName}
         drafts={drafts}
         isLoading={isGenerating}
+        generationStatus={generationStatus}
+        generationError={generationError}
         selectedChannels={brief.channels}
         highlightedContentId={urlContentId}
         unlockedContentId={unlockedContentId}
@@ -394,7 +561,7 @@ export function CreateContentPage() {
       <ConfirmDialog
         isOpen={Boolean(regenerateTarget)}
         title="Overwrite edited draft?"
-        message={`Regenerating the ${regenerateTarget?.platform || ''} draft will replace your manual edits with new mock copy.`}
+        message={`Regenerating the ${regenerateTarget?.platform || ''} draft will replace your manual edits with new copy.`}
         confirmLabel="Regenerate"
         variant="warning"
         onConfirm={() => regenerateTarget && performRegenerate(regenerateTarget)}

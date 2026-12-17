@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { NAV_ITEMS } from '../../data/navigation'
+import { hydrateStoreFromBackend } from '../../services/contentStore'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 
@@ -11,6 +12,10 @@ export function AppLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { pathname } = useLocation()
+
+  useEffect(() => {
+    hydrateStoreFromBackend()
+  }, [])
 
   const activeNav = NAV_ITEMS.find((item) => item.path === pathname)
   const pageTitle = activeNav ? activeNav.label : 'Overview'

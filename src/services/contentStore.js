@@ -1,3 +1,9 @@
+import {
+  deleteContentOnBackend,
+  fetchAllContentsFromBackend,
+  fetchCampaignsFromBackend,
+  upsertContentOnBackend,
+} from './apiClient.js'
 import { buildContentTitle } from './draftGenerator.js'
 import {
   buildRelativeFutureDateTime,
@@ -569,14 +575,14 @@ export function getContentsByCampaignId(campaignId) {
   return getContents().filter((item) => item.campaign_id === campaignId)
 }
 
-export function upsertContent(contentItem) {
+export function upsertContent(contentItem, { syncBackend = true } = {}) {
   const contents = getContents()
   const contentId = contentItem.content_id || createId('cnt')
   const record = normalizeContentItem({
     ...contentItem,
     content_id: contentId,
     date: contentItem.date || formatDisplayDate(),
-    updatedAt: new Date().toISOString(),
+    updatedAt: contentItem.updatedAt || new Date().toISOString(),
   })
 
   const index = contents.findIndex((item) => item.content_id === contentId)
@@ -586,7 +592,54 @@ export function upsertContent(contentItem) {
       : [record, ...contents]
 
   writeStorage(CONTENTS_KEY, next)
+
+  if (syncBackend && typeof window !== 'undefined' && typeof fetch === 'function') {
+    upsertContentOnBackend(record).catch(() => {})
+  }
+
   return record
+}
+
+/**
+ * Merges backend-persisted campaign and content items into the local reactive cache.
+ */
+export function syncGeneratedDraftsToCache(results = []) {
+  if (!Array.isArray(results) || results.length === 0) return []
+  const contents = getContents()
+  const incomingById = new Map(results.map((r) => [r.content_id, normalizeContentItem(r)]))
+
+  const merged = contents.map((existing) =>
+    incomingById.has(existing.content_id) ? incomingById.get(existing.content_id) : existing
+  )
+  results.forEach((item) => {
+    if (!contents.some((c) => c.content_id === item.content_id)) {
+      merged.unshift(normalizeContentItem(item))
+    }
+  })
+
+  writeStorage(CONTENTS_KEY, merged)
+  return results.map(normalizeContentItem)
+}
+
+/**
+ * Hydrates campaigns and content items from PostgreSQL via FastAPI.
+ */
+export async function hydrateStoreFromBackend() {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return
+  try {
+    const [campaigns, contents] = await Promise.all([
+      fetchCampaignsFromBackend(),
+      fetchAllContentsFromBackend(),
+    ])
+    if (Array.isArray(campaigns)) {
+      writeStorage(CAMPAIGNS_KEY, campaigns)
+    }
+    if (Array.isArray(contents)) {
+      writeStorage(CONTENTS_KEY, contents.map(normalizeContentItem))
+    }
+  } catch {
+    // Keep existing local cache if backend is temporarily unreachable
+  }
 }
 
 /**
@@ -888,10 +941,15 @@ export function revertToDraftForEdit(contentId, actor = 'Maya Lin') {
   })
 }
 
-export function deleteContent(contentId) {
+export function deleteContent(contentId, { syncBackend = true } = {}) {
   const contents = getContents()
   const next = contents.filter((item) => item.content_id !== contentId)
   writeStorage(CONTENTS_KEY, next)
+
+  if (syncBackend && typeof window !== 'undefined' && typeof fetch === 'function') {
+    deleteContentOnBackend(contentId).catch(() => {})
+  }
+
   return next
 }
 

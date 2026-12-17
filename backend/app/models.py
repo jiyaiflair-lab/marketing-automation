@@ -1,0 +1,94 @@
+from datetime import datetime, timezone
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import JSON
+
+from .database import Base
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+
+    campaign_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    campaign_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    product_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    target_audience: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    objective: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    key_messages: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    tone: Mapped[str] = mapped_column(String(80), nullable=False, default="Professional")
+    channels: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    additional_instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sheet_synced: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_synced_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class GenerationRequest(Base):
+    __tablename__ = "generation_requests"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_generation_idempotency_key"),
+    )
+
+    request_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    campaign_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("campaigns.campaign_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    channels: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    additional_instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="Queued")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class ContentItem(Base):
+    __tablename__ = "content_items"
+
+    content_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    campaign_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("campaigns.campaign_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    request_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("generation_requests.request_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    campaign_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    platform: Mapped[str] = mapped_column(String(80), nullable=False)
+    date: Mapped[str] = mapped_column(String(64), nullable=False)
+    submitted_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    scheduled_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="Draft")
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    generated_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    variation_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    reviewer_comments: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    activity_history: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )

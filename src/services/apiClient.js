@@ -1,0 +1,109 @@
+const API_BASE = (import.meta?.env?.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+
+async function requestJson(path, options = {}) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  })
+
+  if (response.status === 204) {
+    return null
+  }
+
+  const rawText = await response.text()
+  let parsed = null
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      parsed = { detail: rawText }
+    }
+  }
+
+  if (!response.ok) {
+    const message =
+      parsed?.detail || parsed?.message || `Request failed with status ${response.status}`
+    const error = new Error(typeof message === 'string' ? message : JSON.stringify(message))
+    error.status = response.status
+    throw error
+  }
+
+  return parsed
+}
+
+export function saveCampaignToBackend(brief) {
+  return requestJson('/campaigns', {
+    method: 'POST',
+    body: JSON.stringify({
+      campaign_id: brief.campaign_id || undefined,
+      campaignName: (brief.campaignName || '').trim(),
+      productName: (brief.productName || '').trim(),
+      productDescription: (brief.productDescription || '').trim(),
+      targetAudience: (brief.targetAudience || '').trim(),
+      objective: brief.objective,
+      keyMessages: (brief.keyMessages || '').trim(),
+      tone: brief.tone,
+      channels: Array.isArray(brief.channels) ? brief.channels : [],
+      additionalInstructions: (brief.additionalInstructions || '').trim(),
+      sheetSynced: Boolean(brief.sheetSynced),
+    }),
+  })
+}
+
+export function fetchCampaignsFromBackend() {
+  return requestJson('/campaigns')
+}
+
+export function fetchCampaignDetailFromBackend(campaignId) {
+  return requestJson(`/campaigns/${encodeURIComponent(campaignId)}`)
+}
+
+export function triggerContentGeneration({
+  campaign_id,
+  channels,
+  additional_instructions,
+  idempotency_key,
+}) {
+  return requestJson('/content/generate', {
+    method: 'POST',
+    body: JSON.stringify({
+      campaign_id,
+      channels,
+      additional_instructions: additional_instructions || '',
+      idempotency_key,
+    }),
+  })
+}
+
+export function fetchGenerationStatus(requestId) {
+  return requestJson(`/content/generation/${encodeURIComponent(requestId)}`)
+}
+
+export function fetchAllContentsFromBackend() {
+  return requestJson('/content')
+}
+
+export function upsertContentOnBackend(item) {
+  return requestJson(`/content/${encodeURIComponent(item.content_id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(item),
+  })
+}
+
+export function regenerateContentOnBackend(contentId, additionalInstructions) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/regenerate`, {
+    method: 'POST',
+    body: JSON.stringify({
+      additional_instructions: additionalInstructions ?? null,
+    }),
+  })
+}
+
+export function deleteContentOnBackend(contentId) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}`, {
+    method: 'DELETE',
+  })
+}

@@ -1,13 +1,15 @@
-import { Loader2, Sparkles } from 'lucide-react'
+import { AlertCircle, Loader2, Sparkles } from 'lucide-react'
 import { DraftCard } from './DraftCard'
 
 /**
- * Workspace displaying generated channel drafts with loading and empty states.
+ * Workspace displaying generated channel drafts with live request status and empty states.
  */
 export function DraftWorkspace({
   campaignName,
   drafts,
   isLoading,
+  generationStatus,
+  generationError,
   selectedChannels,
   highlightedContentId,
   unlockedContentId,
@@ -30,18 +32,47 @@ export function DraftWorkspace({
             Review, edit, regenerate, or submit channel drafts for approval.
           </p>
         </div>
-        {!isLoading && drafts.length > 0 && (
-          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
-            {drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {generationStatus && (
+            <span
+              className={[
+                'rounded-full px-2.5 py-1 text-xs font-medium',
+                generationStatus === 'Completed'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : generationStatus === 'Failed'
+                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
+                    : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+              ].join(' ')}
+            >
+              Status: {generationStatus}
+            </span>
+          )}
+          {!isLoading && drafts.length > 0 && (
+            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+              {drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}
+            </span>
+          )}
+        </div>
       </div>
+
+      {generationStatus === 'Failed' && generationError && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/70 px-4 py-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <div>
+            <p className="font-semibold">Content generation failed</p>
+            <p className="mt-0.5 text-xs opacity-90">{generationError}</p>
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3 text-sm font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Generating tailored drafts for {skeletonChannels.join(', ')}...
+            <span>
+              {generationStatus ? `${generationStatus}: ` : ''}
+              Preparing tailored drafts for {skeletonChannels.join(', ')}...
+            </span>
           </div>
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {skeletonChannels.map((channel) => (
@@ -76,7 +107,7 @@ export function DraftWorkspace({
             No drafts generated yet
           </h3>
           <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            Complete the required Campaign Brief fields and click{' '}
+            Complete the required Campaign Brief fields, submit campaign details, and click{' '}
             <span className="font-medium text-indigo-600 dark:text-indigo-400">
               Generate Content
             </span>{' '}

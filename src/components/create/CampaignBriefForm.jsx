@@ -75,7 +75,7 @@ export function CampaignBriefForm({
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
                   <CheckCircle2 className="h-3 w-3" />
-                  Synced to Sheet
+                  Saved
                 </span>
               )
             ) : (
@@ -290,8 +290,7 @@ export function CampaignBriefForm({
             <div className="flex items-center gap-2 rounded-xl border border-indigo-200/70 bg-indigo-50/70 px-3.5 py-2.5 text-xs font-medium text-indigo-800 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-200">
               <Lock className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
               <span>
-                Submit campaign details to your Google Sheet workflow first to unlock{' '}
-                <strong>Generate Content</strong>.
+                Submit campaign details first to unlock <strong>Generate Content</strong>.
               </span>
             </div>
           )}

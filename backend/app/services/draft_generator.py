@@ -1,0 +1,255 @@
+import re
+
+TONE_OPENERS = {
+    "Professional": {
+        "LinkedIn": "Introducing a smarter way forward:",
+        "Instagram": "Elevating how modern teams work.",
+        "Internal Announcement": "Team update — exciting milestone ahead:",
+    },
+    "Friendly": {
+        "LinkedIn": "Quick story we are thrilled to share with you!",
+        "Instagram": "Say hello to something we built just for you ✨",
+        "Internal Announcement": "Hey team! Great news to share today:",
+    },
+    "Persuasive": {
+        "LinkedIn": "Still losing hours to manual workflows? It is time to switch.",
+        "Instagram": "Ready to level up your daily workflow? 🚀",
+        "Internal Announcement": "Important rollout: here is why this release changes the game.",
+    },
+    "Informative": {
+        "LinkedIn": "Here is a closer look at what is new and why it matters:",
+        "Instagram": "Swipe-worthy breakdown of what just landed 👇",
+        "Internal Announcement": "Key details and rollout summary for your teams:",
+    },
+    "Creative": {
+        "LinkedIn": "What if your workflow felt less like busywork and more like momentum?",
+        "Instagram": "Less friction. More flow. Meet the newest chapter ✨",
+        "Internal Announcement": "Fresh off the launchpad — let us bring this to life together!",
+    },
+    "Conversational": {
+        "LinkedIn": "Let us talk honestly about what slows teams down every week.",
+        "Instagram": "Real talk: nobody has time for clunky tools anymore.",
+        "Internal Announcement": "Quick heads-up for everyone across the company:",
+    },
+}
+
+OBJECTIVE_CTAS = {
+    "Brand Awareness": "Follow along as we continue shaping a simpler, faster way to work.",
+    "Lead Generation": 'Comment "DEMO" or reach out to explore how this fits your team.',
+    "Product Promotion": "Explore the full feature set and see what is possible today.",
+    "Customer Engagement": "We would love to hear how your team tackles this — share below!",
+    "Event Promotion": "Save your spot early and join us live for the full walkthrough.",
+    "Product Launch": "Available starting now — take a first look and tell us what you think.",
+}
+
+
+def _parse_key_messages(raw: str) -> list[str]:
+    if not raw or not raw.strip():
+        return []
+    lines = re.split(r"\n|;|•", raw)
+    return [re.sub(r"^[-*\s]+", "", line).strip() for line in lines if line.strip()]
+
+
+def _build_hashtag(text: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9\s]", "", text or "").strip()
+    words = [w[0].upper() + w[1:] for w in cleaned.split()[:2] if w]
+    return f"#{''.join(words)}" if words else "#Marketing"
+
+
+def build_content_title(campaign_name: str, product_name: str, channel: str) -> str:
+    base = (campaign_name or "").strip() or (product_name or "").strip() or "Untitled Campaign"
+    return f"{base} — {channel}"
+
+
+def generate_channel_draft(
+    *,
+    campaign_name: str,
+    product_name: str,
+    product_description: str,
+    target_audience: str,
+    objective: str,
+    key_messages: str,
+    tone: str,
+    channel: str,
+    additional_instructions: str = "",
+    variation_index: int = 0,
+) -> str:
+    """Generates structured template copy per channel using campaign brief details."""
+    product = (product_name or "").strip()
+    campaign = (campaign_name or "").strip()
+    description = (product_description or "").strip()
+    audience = (target_audience or "").strip()
+    instructions = (additional_instructions or "").strip()
+    messages = _parse_key_messages(key_messages)
+
+    opener = TONE_OPENERS.get(tone, TONE_OPENERS["Professional"]).get(
+        channel, TONE_OPENERS["Professional"]["LinkedIn"]
+    )
+    cta = OBJECTIVE_CTAS.get(objective, OBJECTIVE_CTAS["Brand Awareness"])
+    tag = _build_hashtag(product)
+    variant = variation_index % 3
+
+    bullets = (
+        "\n".join(f"• {msg}" for msg in messages)
+        if messages
+        else f"• Built specifically for {audience}\n• Focused on {objective.lower()} with measurable impact"
+    )
+    instruction_note = f"\n\nNote: {instructions}" if instructions else ""
+
+    if channel == "LinkedIn":
+        if variant == 1:
+            return "\n".join(
+                [
+                    f"{opener} {product} ({campaign})",
+                    "",
+                    f"Designed for {audience}, {product} helps teams move from idea to execution without friction.",
+                    "",
+                    description,
+                    "",
+                    "What stands out:",
+                    bullets,
+                    "",
+                    f"{cta}{instruction_note}",
+                    "",
+                    f"{tag} #B2BSaaS #MarketingStrategy",
+                ]
+            )
+        if variant == 2:
+            return "\n".join(
+                [
+                    f"For {audience} aiming to drive {objective.lower()}:",
+                    "",
+                    opener,
+                    f"{product} brings a {tone.lower()} approach to {campaign} — {description}",
+                    "",
+                    "Core takeaways:",
+                    bullets,
+                    "",
+                    f"{cta}{instruction_note}",
+                    "",
+                    f"{tag} #GrowthMarketing #ProductUpdate",
+                ]
+            )
+        return "\n".join(
+            [
+                opener,
+                "",
+                f"Meet {product} — created for {audience} as part of our {campaign} initiative.",
+                "",
+                description,
+                "",
+                "Key highlights:",
+                bullets,
+                "",
+                f"{cta}{instruction_note}",
+                "",
+                f"{tag} #Marketing #Innovation",
+            ]
+        )
+
+    if channel == "Instagram":
+        if variant == 1:
+            arrows = (
+                "\n".join(f"→ {msg}" for msg in messages)
+                if messages
+                else f"→ Made for {objective.lower()}"
+            )
+            return "\n".join(
+                [
+                    opener,
+                    "",
+                    f"{product} is here for {audience} 💡",
+                    description,
+                    "",
+                    arrows,
+                    "",
+                    f"{cta}{instruction_note}",
+                    "",
+                    f"{tag} #CampaignLaunch #ModernMarketing #ContentStudio",
+                ]
+            )
+        if variant == 2:
+            return "\n".join(
+                [
+                    f"{campaign} spotlight ✨",
+                    "",
+                    f"Built for {audience}: {description}",
+                    "",
+                    f"Why {product}?",
+                    bullets,
+                    "",
+                    f"{cta}{instruction_note}",
+                    "",
+                    f"{tag} #BrandStory #CreativeWorkflow",
+                ]
+            )
+        return "\n".join(
+            [
+                opener,
+                "",
+                f"Introducing {product} — crafted for {audience}.",
+                description,
+                "",
+                bullets,
+                "",
+                f"{cta}{instruction_note}",
+                "",
+                f"{tag} #MarketingFlow #DigitalGrowth",
+            ]
+        )
+
+    # Internal Announcement
+    if variant == 1:
+        return "\n".join(
+            [
+                f"Subject: [{campaign}] {product} — Team Rollout & Talking Points",
+                "",
+                opener,
+                "",
+                "Overview:",
+                f"We are activating {campaign} around {product} for {audience} with a focus on {objective}.",
+                description,
+                "",
+                "Key Messages to Align On:",
+                bullets,
+                "",
+                f"Tone Guidance: Keep external replies {tone.lower()}.{instruction_note}",
+                "Next Step: Share feedback or customer questions in the campaign thread.",
+            ]
+        )
+    if variant == 2:
+        return "\n".join(
+            [
+                f"Internal Memo — {campaign} ({product})",
+                "",
+                "Hi everyone,",
+                description,
+                "",
+                f"Who this serves: {audience}",
+                f"Primary goal: {objective}",
+                "",
+                "Core talking points:",
+                bullets,
+                "",
+                f"Please keep communications {tone.lower()} as we support this rollout.{instruction_note}",
+            ]
+        )
+    return "\n".join(
+        [
+            f"Announcement: {campaign} — {product}",
+            "",
+            opener,
+            "",
+            "What is happening:",
+            description,
+            "",
+            "Audience & Objective:",
+            f"• Audience: {audience}",
+            f"• Objective: {objective}",
+            "",
+            "Key Messages:",
+            bullets,
+            "",
+            f"Recommended Tone: {tone}{instruction_note}",
+        ]
+    )
