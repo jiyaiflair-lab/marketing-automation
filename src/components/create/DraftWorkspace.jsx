@@ -1,0 +1,106 @@
+import { Loader2, Sparkles } from 'lucide-react'
+import { DraftCard } from './DraftCard'
+
+/**
+ * Workspace displaying generated channel drafts with loading and empty states.
+ */
+export function DraftWorkspace({
+  campaignName,
+  drafts,
+  isLoading,
+  selectedChannels,
+  highlightedContentId,
+  unlockedContentId,
+  onTextChange,
+  onRegenerate,
+  onSaveDraft,
+  onSubmitApproval,
+  onRequestUnlockForEdit,
+}) {
+  const skeletonChannels = selectedChannels?.length ? selectedChannels : ['LinkedIn', 'Instagram']
+
+  return (
+    <section aria-label="Draft Workspace" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+            Draft Workspace
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Review, edit, regenerate, or submit channel drafts for approval.
+          </p>
+        </div>
+        {!isLoading && drafts.length > 0 && (
+          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+            {drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}
+          </span>
+        )}
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3 text-sm font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Generating tailored drafts for {skeletonChannels.join(', ')}...
+          </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {skeletonChannels.map((channel) => (
+              <div
+                key={channel}
+                className="animate-pulse rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800/80 dark:bg-slate-900"
+              >
+                <div className="flex items-center gap-2">
+                  <div className="h-6 w-24 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-6 w-16 rounded-full bg-slate-200 dark:bg-slate-800" />
+                </div>
+                <div className="mt-4 space-y-2.5">
+                  <div className="h-3.5 w-full rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3.5 w-11/12 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3.5 w-4/5 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3.5 w-3/5 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+                <div className="mt-6 flex justify-between border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                  <div className="h-8 w-36 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-8 w-44 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : drafts.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300/90 bg-white/70 px-6 py-14 text-center dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
+            No drafts generated yet
+          </h3>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Complete the required Campaign Brief fields and click{' '}
+            <span className="font-medium text-indigo-600 dark:text-indigo-400">
+              Generate Content
+            </span>{' '}
+            to create channel-ready drafts.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {drafts.map((draft) => (
+            <DraftCard
+              key={draft.content_id}
+              draft={draft}
+              campaignName={campaignName}
+              isHighlighted={draft.content_id === highlightedContentId}
+              unlockedContentId={unlockedContentId}
+              onTextChange={onTextChange}
+              onRegenerate={onRegenerate}
+              onSaveDraft={onSaveDraft}
+              onSubmitApproval={onSubmitApproval}
+              onRequestUnlockForEdit={onRequestUnlockForEdit}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
