@@ -8,12 +8,16 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { ScheduleModal } from '../components/ui/ScheduleModal'
 import { useToast } from '../context/ToastContext'
 import { useContentStore } from '../hooks/useContentStore'
+import { useSettingsStore } from '../hooks/useSettingsStore'
+import {
+  revertContentToDraftOnBackend,
+  scheduleContentOnBackend,
+} from '../services/apiClient'
 import {
   deleteContent,
   getCampaignById,
-  revertToDraftForEdit,
-  scheduleContent,
   setActiveCampaignId,
+  upsertContent,
 } from '../services/contentStore'
 import { formatDisplayDateTime } from '../services/dateUtils'
 
@@ -24,6 +28,7 @@ export function ContentLibraryPage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
   const { contents } = useContentStore()
+  const { settings } = useSettingsStore()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [platformFilter, setPlatformFilter] = useState('All')
@@ -78,29 +83,54 @@ export function ContentLibraryPage() {
     navigateToWorkspace(item)
   }
 
-  const handleConfirmEditLocked = () => {
+  const handleConfirmEditLocked = async () => {
     if (!editWarningTarget) return
-    const updated = revertToDraftForEdit(editWarningTarget.content_id)
-    showToast({
-      title: 'Returned to Draft',
-      description: `"${editWarningTarget.title}" was moved back to Draft for editing.`,
-      type: 'info',
-    })
-    const target = updated || editWarningTarget
-    setEditWarningTarget(null)
-    navigateToWorkspace(target)
+    const actorName = settings.profile?.name?.trim() || 'Maya Lin'
+    try {
+      const updated = await revertContentToDraftOnBackend(editWarningTarget.content_id, actorName)
+      upsertContent(updated, { syncBackend: false })
+      showToast({
+        title: 'Returned to Draft',
+        description: `"${editWarningTarget.title}" was moved back to Draft for editing.`,
+        type: 'info',
+      })
+      setEditWarningTarget(null)
+      navigateToWorkspace(updated)
+    } catch (error) {
+      showToast({
+        title: 'Revert failed',
+        description: error?.message || 'Unable to revert item to Draft.',
+        type: 'error',
+      })
+      setEditWarningTarget(null)
+    }
   }
 
-  const handleScheduleConfirm = (contentId, scheduledAt) => {
-    const updated = scheduleContent(contentId, scheduledAt)
-    if (updated) {
+  const handleScheduleConfirm = async (contentId, scheduledAt) => {
+    const actorName = settings.profile?.name?.trim() || 'Maya Lin'
+    const timeZone = settings.workspace?.timeZone || 'UTC'
+    try {
+      const updated = await scheduleContentOnBackend(contentId, {
+        scheduledAt,
+        timeZone,
+        actor: actorName,
+      })
+      upsertContent(updated, { syncBackend: false })
       showToast({
         title: 'Content scheduled',
-        description: `"${updated.title}" scheduled for ${formatDisplayDateTime(scheduledAt)}.`,
+        description: updated.googleEventId
+          ? `"${updated.title}" scheduled for ${formatDisplayDateTime(scheduledAt)} and synced to Google Calendar.`
+          : `"${updated.title}" scheduled for ${formatDisplayDateTime(scheduledAt)}.`,
         type: 'success',
       })
+      setScheduleTarget(null)
+    } catch (error) {
+      showToast({
+        title: 'Scheduling failed',
+        description: error?.message || 'Unable to schedule content.',
+        type: 'error',
+      })
     }
-    setScheduleTarget(null)
   }
 
   const handleCreateNew = () => {

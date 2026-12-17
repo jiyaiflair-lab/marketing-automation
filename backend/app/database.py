@@ -39,3 +39,13 @@ def init_db():
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE campaigns ALTER COLUMN tone TYPE TEXT"))
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS google_event_id VARCHAR(255)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS google_calendar_id VARCHAR(255)"
+                )
+            )

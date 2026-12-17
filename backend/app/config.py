@@ -22,6 +22,14 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
 
 AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "45"))
 
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_REDIRECT_URI = os.getenv(
+    "GOOGLE_REDIRECT_URI",
+    "http://localhost:8000/api/google-calendar/callback",
+).strip()
+FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").strip().rstrip("/")
+
 FRONTEND_ORIGINS = [
     origin.strip()
     for origin in os.getenv(

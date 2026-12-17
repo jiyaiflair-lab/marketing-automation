@@ -1,19 +1,35 @@
-import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react'
+import {
+  Calendar,
+  CalendarPlus,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Link2Off,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react'
 import { CHANNELS } from '../../data/briefOptions'
 import { PlatformIcon } from '../ui/PlatformIcon'
 
 /**
- * Header toolbar for Content Calendar navigation, Month/Week switching, platform legend, and scheduling.
+ * Header toolbar for Content Calendar navigation, Month/Week switching, Google Calendar OAuth sync, and scheduling.
  */
 export function CalendarToolbar({
   rangeLabel,
   viewMode,
   approvedCount,
+  gcalStatus,
+  gcalCalendars,
+  gcalLoading,
   onPrev,
   onNext,
   onToday,
   onViewModeChange,
   onOpenScheduleModal,
+  onConnectGoogle,
+  onDisconnectGoogle,
+  onSelectGoogleCalendar,
+  onRefreshGoogleEvents,
 }) {
   return (
     <div className="space-y-3 rounded-2xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-[#0F1625]">
@@ -95,15 +111,101 @@ export function CalendarToolbar({
         </div>
       </div>
 
-      {/* Platform Legend */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] font-medium text-slate-500 dark:border-white/[0.06] dark:text-slate-400">
-        <span className="text-slate-400 dark:text-slate-500">Platforms:</span>
-        {CHANNELS.map((channel) => (
-          <span key={channel} className="inline-flex items-center gap-1.5">
-            <PlatformIcon platform={channel} className="h-3.5 w-3.5" />
-            <span>{channel}</span>
-          </span>
-        ))}
+      {/* Google Calendar Connection & Platform Legend */}
+      <div className="flex flex-col gap-2.5 border-t border-slate-100 pt-3 lg:flex-row lg:items-center lg:justify-between dark:border-white/[0.06]">
+        {/* Platform Legend */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <span className="text-slate-400 dark:text-slate-500">Legend:</span>
+          {CHANNELS.map((channel) => (
+            <span key={channel} className="inline-flex items-center gap-1.5">
+              <PlatformIcon platform={channel} className="h-3.5 w-3.5" />
+              <span>{channel}</span>
+            </span>
+          ))}
+          {gcalStatus?.connected && (
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+              <span>Google Calendar</span>
+            </span>
+          )}
+        </div>
+
+        {/* Google Calendar OAuth Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          {gcalStatus?.connected ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                <CheckCircle2 className="h-3 w-3" />
+                {gcalStatus.accountEmail || 'Google Calendar connected'}
+              </span>
+
+              {gcalCalendars.length > 0 && (
+                <select
+                  aria-label="Select synced Google Calendar"
+                  value={gcalStatus.selectedCalendarId || 'primary'}
+                  onChange={(e) => {
+                    const chosen = gcalCalendars.find((c) => c.id === e.target.value)
+                    onSelectGoogleCalendar(e.target.value, chosen?.summary || e.target.value)
+                  }}
+                  className="h-8 max-w-[200px] rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-200"
+                >
+                  {gcalCalendars.map((cal) => (
+                    <option key={cal.id} value={cal.id}>
+                      {cal.primary ? `${cal.summary} (Primary)` : cal.summary}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                onClick={onRefreshGoogleEvents}
+                disabled={gcalLoading}
+                aria-label="Refresh Google Calendar events"
+                title="Refresh Google Calendar events"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]"
+              >
+                {gcalLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onDisconnectGoogle}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:border-rose-500/30 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+              >
+                <Link2Off className="h-3.5 w-3.5" />
+                Disconnect
+              </button>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {gcalStatus && !gcalStatus.configured && (
+                <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                  Add Google OAuth credentials in backend/.env to connect
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onConnectGoogle}
+                disabled={gcalLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08]"
+              >
+                {gcalLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Calendar className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                )}
+                {gcalStatus?.needsReconnect
+                  ? 'Reconnect Google Calendar'
+                  : 'Connect Google Calendar'}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

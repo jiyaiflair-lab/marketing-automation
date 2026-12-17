@@ -49,6 +49,11 @@ export function CalendarEntryModal({ entry, onClose, onReschedule, onCancelSched
             <div className="flex flex-wrap items-center gap-2">
               <PlatformBadge platform={entry.platform} />
               <StatusBadge status={entry.status} />
+              {entry.googleEventId && (
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                  Synced to Google Calendar
+                </span>
+              )}
             </div>
             <h3
               id="calendar-entry-title"

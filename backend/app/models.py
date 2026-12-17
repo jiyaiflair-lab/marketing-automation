@@ -81,6 +81,8 @@ class ContentItem(Base):
     date: Mapped[str] = mapped_column(String(64), nullable=False)
     submitted_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     scheduled_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    google_calendar_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="Draft")
     text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     generated_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -92,3 +94,33 @@ class ContentItem(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+
+class GoogleCalendarConnection(Base):
+    __tablename__ = "google_calendar_connections"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    account_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    access_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    selected_calendar_id: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="primary"
+    )
+    selected_calendar_name: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="Primary Calendar"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+
+    state: Mapped[str] = mapped_column(String(128), primary_key=True)
+    frontend_redirect: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

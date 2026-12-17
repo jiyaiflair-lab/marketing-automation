@@ -9,6 +9,7 @@ import {
   fetchCampaignDetailFromBackend,
   fetchGenerationStatus,
   regenerateContentOnBackend,
+  revertContentToDraftOnBackend,
   saveCampaignToBackend,
   triggerContentGeneration,
   upsertContentOnBackend,
@@ -19,7 +20,6 @@ import {
   getCampaignById,
   getContentsByCampaignId,
   markCampaignSubmitted,
-  revertToDraftForEdit,
   saveBriefAsDrafts,
   saveCampaign,
   setActiveCampaignId,
@@ -547,10 +547,11 @@ export function CreateContentPage() {
     }
   }
 
-  const handleConfirmUnlockEdit = () => {
+  const handleConfirmUnlockEdit = async () => {
     if (!unlockEditTarget) return
-    const updated = revertToDraftForEdit(unlockEditTarget.content_id)
-    if (updated) {
+    try {
+      const updated = await revertContentToDraftOnBackend(unlockEditTarget.content_id)
+      upsertContent(updated, { syncBackend: false })
       setDrafts((prev) =>
         prev.map((item) => (item.content_id === updated.content_id ? updated : item))
       )
@@ -560,8 +561,15 @@ export function CreateContentPage() {
         description: `${updated.platform} content is now a Draft and any schedule was removed.`,
         type: 'info',
       })
+    } catch (error) {
+      showToast({
+        title: 'Revert failed',
+        description: error?.message || 'Unable to revert content to Draft.',
+        type: 'error',
+      })
+    } finally {
+      setUnlockEditTarget(null)
     }
-    setUnlockEditTarget(null)
   }
 
   return (

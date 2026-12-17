@@ -9,14 +9,21 @@ from ..config import GENERATION_DELAY_SECONDS
 from ..database import SessionLocal, get_db
 from ..models import Campaign, ContentItem, GenerationRequest
 from ..schemas import (
+    CancelScheduleRequest,
     ContentItemPayload,
     ContentItemResponse,
     GenerateContentRequest,
     GenerationStatusResponse,
     RegenerateDraftRequest,
+    ScheduleContentRequest,
 )
 from ..services.ai_router import has_configured_ai_provider
 from ..services.draft_generator import build_content_title, generate_channel_draft_with_meta
+from ..services.google_calendar import (
+    GoogleTokenRevokedError,
+    delete_google_event_for_content,
+    sync_scheduled_event_to_google,
+)
 from ..services.serializers import content_to_response, generation_to_response
 
 router = APIRouter(prefix="/api/content", tags=["content"])
@@ -376,15 +383,165 @@ def regenerate_single_draft(
     return content_to_response(item)
 
 
-@router.delete("/{content_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_content_item(content_id: str, db: Session = Depends(get_db)):
-    """Deletes a content item from PostgreSQL."""
+@router.post("/{content_id}/schedule", response_model=ContentItemResponse)
+def schedule_content_item(
+    content_id: str,
+    payload: ScheduleContentRequest,
+    db: Session = Depends(get_db),
+):
+    """Schedules or reschedules an Approved/Scheduled item in PostgreSQL and syncs to Google Calendar."""
     item = db.get(ContentItem, content_id)
     if not item:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Content item '{content_id}' was not found.",
         )
+
+    if item.status not in ("Approved", "Scheduled"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Only Approved or Scheduled items can be scheduled (current status: {item.status}).",
+        )
+
+    try:
+        parsed_dt = datetime.strptime(payload.scheduledAt[:16], "%Y-%m-%dT%H:%M")
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid scheduledAt datetime format. Expected YYYY-MM-DDTHH:MM.",
+        ) from exc
+
+    is_reschedule = item.status == "Scheduled" and bool(item.scheduled_at)
+
+    try:
+        google_event_id, google_calendar_id = sync_scheduled_event_to_google(
+            db, item, payload.scheduledAt, payload.timeZone
+        )
+    except GoogleTokenRevokedError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to sync event to Google Calendar: {exc}",
+        ) from exc
+
+    item.status = "Scheduled"
+    item.scheduled_at = payload.scheduledAt[:16]
+    item.date = parsed_dt.strftime("%b %-d, %Y")
+    if google_event_id:
+        item.google_event_id = google_event_id
+        item.google_calendar_id = google_calendar_id
+
+    actor = (payload.actor or "").strip() or "Maya Lin"
+    slot_label = parsed_dt.strftime("%b %-d, %Y at %-I:%M %p")
+    action_label = "Rescheduled" if is_reschedule else "Scheduled"
+    note_text = f"{action_label} for {slot_label}"
+    if google_event_id:
+        note_text = f"{note_text} (synced to Google Calendar)"
+
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": actor,
+            "action": action_label,
+            "note": note_text,
+            "createdAt": _display_datetime(),
+        },
+    ]
+
+    db.commit()
+    db.refresh(item)
+    return content_to_response(item)
+
+
+@router.post("/{content_id}/cancel-schedule", response_model=ContentItemResponse)
+def cancel_content_schedule_item(
+    content_id: str,
+    payload: CancelScheduleRequest | None = None,
+    db: Session = Depends(get_db),
+):
+    """Cancels scheduling on a Scheduled item, returns it to Approved, and removes Google event."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+
+    delete_google_event_for_content(db, item)
+
+    actor = ((payload.actor if payload else "") or "").strip() or "Maya Lin"
+    item.status = "Approved"
+    item.scheduled_at = None
+    item.google_event_id = None
+    item.google_calendar_id = None
+    item.date = _display_date()
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": actor,
+            "action": "Schedule cancelled",
+            "note": "Returned to Approved",
+            "createdAt": _display_datetime(),
+        },
+    ]
+
+    db.commit()
+    db.refresh(item)
+    return content_to_response(item)
+
+
+@router.post("/{content_id}/revert-to-draft", response_model=ContentItemResponse)
+def revert_content_to_draft_item(
+    content_id: str,
+    payload: CancelScheduleRequest | None = None,
+    db: Session = Depends(get_db),
+):
+    """Returns an Approved or Scheduled item to Draft and removes any Google Calendar event."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+
+    prev_status = item.status
+    delete_google_event_for_content(db, item)
+
+    actor = ((payload.actor if payload else "") or "").strip() or "Maya Lin"
+    item.status = "Draft"
+    item.scheduled_at = None
+    item.google_event_id = None
+    item.google_calendar_id = None
+    item.date = _display_date()
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": actor,
+            "action": "Returned to Draft for editing",
+            "note": f"Previous status: {prev_status}",
+            "createdAt": _display_datetime(),
+        },
+    ]
+
+    db.commit()
+    db.refresh(item)
+    return content_to_response(item)
+
+
+@router.delete("/{content_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_content_item(content_id: str, db: Session = Depends(get_db)):
+    """Deletes a content item from PostgreSQL and cleans up any linked Google Calendar event."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+    delete_google_event_for_content(db, item)
     db.delete(item)
     db.commit()
     return None

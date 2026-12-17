@@ -9,6 +9,7 @@ from .database import SessionLocal, get_db, init_db
 from .routes.approvals import router as approvals_router
 from .routes.campaigns import router as campaigns_router
 from .routes.content import router as content_router
+from .routes.google_calendar import router as google_calendar_router
 
 
 @asynccontextmanager
@@ -43,3 +44,4 @@ def health_check(db: Session = Depends(get_db)):
 app.include_router(campaigns_router)
 app.include_router(content_router)
 app.include_router(approvals_router)
+app.include_router(google_calendar_router)

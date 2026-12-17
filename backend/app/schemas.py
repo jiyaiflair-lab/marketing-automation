@@ -74,6 +74,8 @@ class ContentItemPayload(BaseModel):
     date: str = ""
     submittedAt: str | None = None
     scheduledAt: str | None = None
+    googleEventId: str | None = None
+    googleCalendarId: str | None = None
     status: str = "Draft"
     text: str = ""
     generatedText: str = ""
@@ -93,6 +95,8 @@ class ContentItemResponse(BaseModel):
     date: str
     submittedAt: str | None = None
     scheduledAt: str | None = None
+    googleEventId: str | None = None
+    googleCalendarId: str | None = None
     status: str
     text: str
     generatedText: str
@@ -156,3 +160,51 @@ class ApprovalReviewRequest(BaseModel):
     text: str | None = None
     comment: str = ""
     actor: str = "Alex Rivera"
+
+
+class ScheduleContentRequest(BaseModel):
+    scheduledAt: str = Field(..., min_length=10, max_length=64)
+    timeZone: str = "UTC"
+    actor: str = "Maya Lin"
+
+
+class CancelScheduleRequest(BaseModel):
+    actor: str = "Maya Lin"
+
+
+class GoogleCalendarStatusResponse(BaseModel):
+    configured: bool
+    connected: bool
+    accountEmail: str | None = None
+    selectedCalendarId: str = "primary"
+    selectedCalendarName: str = "Primary Calendar"
+    needsReconnect: bool = False
+
+
+class GoogleCalendarAuthUrlResponse(BaseModel):
+    authUrl: str
+
+
+class GoogleCalendarListItem(BaseModel):
+    id: str
+    summary: str
+    primary: bool = False
+    timeZone: str | None = None
+
+
+class GoogleCalendarSelectRequest(BaseModel):
+    calendarId: str = Field(..., min_length=1)
+    calendarName: str = ""
+
+
+class GoogleCalendarEventItem(BaseModel):
+    id: str
+    title: str
+    start: str
+    end: str
+    allDay: bool = False
+    htmlLink: str | None = None
+    description: str | None = None
+    location: str | None = None
+    calendarId: str
+    managedContentId: str | None = None

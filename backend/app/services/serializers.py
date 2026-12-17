@@ -39,6 +39,8 @@ def content_to_response(model: ContentItem) -> ContentItemResponse:
         date=model.date,
         submittedAt=model.submitted_at,
         scheduledAt=model.scheduled_at,
+        googleEventId=model.google_event_id,
+        googleCalendarId=model.google_calendar_id,
         status=model.status,
         text=model.text,
         generatedText=model.generated_text,

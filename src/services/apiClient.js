@@ -130,3 +130,62 @@ export function reviewApprovalItem(contentId, { decision, text, comment = '', ac
     }),
   })
 }
+
+export function scheduleContentOnBackend(contentId, { scheduledAt, timeZone = 'UTC', actor = 'Maya Lin' }) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/schedule`, {
+    method: 'POST',
+    body: JSON.stringify({ scheduledAt, timeZone, actor }),
+  })
+}
+
+export function cancelScheduleOnBackend(contentId, actor = 'Maya Lin') {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/cancel-schedule`, {
+    method: 'POST',
+    body: JSON.stringify({ actor }),
+  })
+}
+
+export function revertContentToDraftOnBackend(contentId, actor = 'Maya Lin') {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/revert-to-draft`, {
+    method: 'POST',
+    body: JSON.stringify({ actor }),
+  })
+}
+
+export function fetchGoogleCalendarStatus() {
+  return requestJson('/google-calendar/status')
+}
+
+export function getGoogleCalendarAuthUrl(redirectUrl) {
+  const qs = redirectUrl ? `?redirect=${encodeURIComponent(redirectUrl)}` : ''
+  return requestJson(`/google-calendar/auth-url${qs}`)
+}
+
+export function fetchGoogleCalendars() {
+  return requestJson('/google-calendar/calendars')
+}
+
+export function selectGoogleCalendar(calendarId, calendarName) {
+  return requestJson('/google-calendar/select-calendar', {
+    method: 'POST',
+    body: JSON.stringify({ calendarId, calendarName }),
+  })
+}
+
+export function disconnectGoogleCalendar() {
+  return requestJson('/google-calendar/disconnect', {
+    method: 'POST',
+  })
+}
+
+export function fetchGoogleCalendarEvents(startIso, endIso) {
+  const params = new URLSearchParams({ start: startIso, end: endIso })
+  return requestJson(`/google-calendar/events?${params.toString()}`)
+}
+
+export function syncScheduledPostsToGoogle(timeZone) {
+  const qs = timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : ''
+  return requestJson(`/google-calendar/sync-scheduled${qs}`, {
+    method: 'POST',
+  })
+}
