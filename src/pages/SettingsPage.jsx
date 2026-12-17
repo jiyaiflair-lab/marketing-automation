@@ -9,6 +9,7 @@ import { WorkspaceSection } from '../components/settings/WorkspaceSection'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useTheme } from '../context/ThemeContext'
 import { useToast } from '../context/ToastContext'
+import { normalizeTones } from '../data/briefOptions'
 import {
   getSettings,
   resetSettingsToDefault,
@@ -72,6 +73,23 @@ export function SettingsPage() {
         return next
       })
     }
+  }
+
+  const handleToggleDefaultTone = (toneOption) => {
+    setFormState((prev) => {
+      const current = normalizeTones(prev.contentDefaults.tone)
+      const exists = current.includes(toneOption)
+      const nextTones = exists
+        ? current.filter((t) => t !== toneOption)
+        : [...current, toneOption]
+      return {
+        ...prev,
+        contentDefaults: {
+          ...prev.contentDefaults,
+          tone: nextTones,
+        },
+      }
+    })
   }
 
   const handleToggleDefaultChannel = (channel) => {
@@ -200,6 +218,7 @@ export function SettingsPage() {
         <ContentDefaultsSection
           defaults={formState.contentDefaults}
           onChange={(field, value) => updateSectionField('contentDefaults', field, value)}
+          onToggleTone={handleToggleDefaultTone}
           onToggleChannel={handleToggleDefaultChannel}
         />
 

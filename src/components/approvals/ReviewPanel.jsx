@@ -10,7 +10,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { PLATFORM_CHAR_GUIDANCE } from '../../data/briefOptions'
+import { formatToneDisplay, PLATFORM_CHAR_GUIDANCE } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
 
@@ -137,7 +137,7 @@ export function ReviewPanel({
                 <div>
                   <span className="text-slate-400 dark:text-slate-500">Tone</span>
                   <p className="mt-0.5 font-medium text-slate-800 dark:text-slate-200">
-                    {campaign.tone}
+                    {formatToneDisplay(campaign.tone)}
                   </p>
                 </div>
                 <div className="sm:col-span-2">

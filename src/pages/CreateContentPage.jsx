@@ -4,13 +4,14 @@ import { CampaignBriefForm } from '../components/create/CampaignBriefForm'
 import { DraftWorkspace } from '../components/create/DraftWorkspace'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useToast } from '../context/ToastContext'
-import { EMPTY_BRIEF } from '../data/briefOptions'
+import { EMPTY_BRIEF, normalizeTones } from '../data/briefOptions'
 import {
   fetchCampaignDetailFromBackend,
   fetchGenerationStatus,
   regenerateContentOnBackend,
   saveCampaignToBackend,
   triggerContentGeneration,
+  upsertContentOnBackend,
 } from '../services/apiClient'
 import {
   createId,
@@ -39,7 +40,8 @@ function validateBrief(brief) {
     nextErrors.productDescription = 'Product Description is required.'
   if (!brief.targetAudience.trim()) nextErrors.targetAudience = 'Target Audience is required.'
   if (!brief.objective) nextErrors.objective = 'Please select an objective.'
-  if (!brief.tone) nextErrors.tone = 'Please select a tone.'
+  if (!brief.tone || normalizeTones(brief.tone).length === 0)
+    nextErrors.tone = 'Select at least one tone.'
   if (!brief.channels || brief.channels.length === 0)
     nextErrors.channels = 'Select at least one channel.'
   return nextErrors
@@ -160,7 +162,11 @@ export function CreateContentPage() {
 
     const cachedCampaign = getCampaignById(targetCampaignId)
     if (cachedCampaign) {
-      setBrief({ ...EMPTY_BRIEF, ...cachedCampaign })
+      setBrief({
+        ...EMPTY_BRIEF,
+        ...cachedCampaign,
+        tone: normalizeTones(cachedCampaign.tone),
+      })
       setDrafts(getContentsByCampaignId(cachedCampaign.campaign_id))
       setActiveCampaignId(cachedCampaign.campaign_id)
       setHasUnsyncedChanges(false)
@@ -169,9 +175,13 @@ export function CreateContentPage() {
     fetchCampaignDetailFromBackend(targetCampaignId)
       .then((detail) => {
         if (cancelled || !detail?.campaign) return
-        const savedCamp = saveCampaign(detail.campaign)
+        const normalizedCampaign = {
+          ...detail.campaign,
+          tone: normalizeTones(detail.campaign.tone),
+        }
+        const savedCamp = saveCampaign(normalizedCampaign)
         syncGeneratedDraftsToCache(detail.contents || [])
-        setBrief({ ...EMPTY_BRIEF, ...savedCamp })
+        setBrief({ ...EMPTY_BRIEF, ...savedCamp, tone: normalizeTones(savedCamp.tone) })
         setDrafts(detail.contents || [])
         setActiveCampaignId(savedCamp.campaign_id)
         setHasUnsyncedChanges(false)
@@ -204,6 +214,25 @@ export function CreateContentPage() {
       setErrors((prev) => {
         const next = { ...prev }
         delete next[field]
+        return next
+      })
+    }
+  }
+
+  const handleToggleTone = (toneOption) => {
+    setBrief((prev) => {
+      if (prev.sheetSynced) setHasUnsyncedChanges(true)
+      const current = normalizeTones(prev.tone)
+      const exists = current.includes(toneOption)
+      const nextTones = exists
+        ? current.filter((t) => t !== toneOption)
+        : [...current, toneOption]
+      return { ...prev, tone: nextTones }
+    })
+    if (errors.tone) {
+      setErrors((prev) => {
+        const next = { ...prev }
+        delete next.tone
         return next
       })
     }
@@ -485,27 +514,37 @@ export function CreateContentPage() {
     })
   }
 
-  const handleSubmitForApproval = (draft) => {
+  const handleSubmitForApproval = async (draft) => {
     const campaignTitle = brief.campaignName?.trim() || draft.campaignName
-    const updated = submitContentForApproval({
+    const localUpdated = submitContentForApproval({
       ...draft,
       campaignName: campaignTitle,
       title: buildContentTitle({ campaignName: campaignTitle }, draft.platform),
       isEdited: draft.text !== (draft.generatedText ?? ''),
     })
 
-    setDrafts((prev) =>
-      prev.map((item) => (item.content_id === updated.content_id ? updated : item))
-    )
+    try {
+      const persisted = await upsertContentOnBackend(localUpdated)
+      upsertContent(persisted, { syncBackend: false })
+      setDrafts((prev) =>
+        prev.map((item) => (item.content_id === persisted.content_id ? persisted : item))
+      )
 
-    showToast({
-      title:
-        draft.status === 'Changes Requested'
-          ? 'Resubmitted for approval'
-          : 'Submitted for approval',
-      description: `${draft.platform} post status updated to Pending Approval.`,
-      type: 'success',
-    })
+      showToast({
+        title:
+          draft.status === 'Changes Requested'
+            ? 'Resubmitted for approval'
+            : 'Submitted for approval',
+        description: `${draft.platform} post saved to PostgreSQL as Pending Approval.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Submission sync failed',
+        description: error?.message || 'Unable to save Pending Approval status to PostgreSQL.',
+        type: 'error',
+      })
+    }
   }
 
   const handleConfirmUnlockEdit = () => {
@@ -535,6 +574,7 @@ export function CreateContentPage() {
         hasActiveCampaign={Boolean(brief.campaign_id || drafts.length > 0)}
         hasUnsyncedChanges={hasUnsyncedChanges}
         onFieldChange={handleFieldChange}
+        onToggleTone={handleToggleTone}
         onToggleChannel={handleToggleChannel}
         onSaveAsDraft={handleSaveBriefAsDraft}
         onSubmitCampaign={handleSubmitCampaign}

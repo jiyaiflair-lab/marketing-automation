@@ -61,6 +61,14 @@ def build_content_title(campaign_name: str, product_name: str, channel: str) -> 
     return f"{base} — {channel}"
 
 
+def _normalize_tones(raw: str | list[str] | None) -> list[str]:
+    if isinstance(raw, list):
+        return [str(t).strip() for t in raw if str(t).strip()]
+    if isinstance(raw, str):
+        return [t.strip() for t in raw.split(",") if t.strip()]
+    return []
+
+
 def generate_channel_draft(
     *,
     campaign_name: str,
@@ -69,7 +77,7 @@ def generate_channel_draft(
     target_audience: str,
     objective: str,
     key_messages: str,
-    tone: str,
+    tone: str | list[str],
     channel: str,
     additional_instructions: str = "",
     variation_index: int = 0,
@@ -82,9 +90,14 @@ def generate_channel_draft(
     instructions = (additional_instructions or "").strip()
     messages = _parse_key_messages(key_messages)
 
-    opener = TONE_OPENERS.get(tone, TONE_OPENERS["Professional"]).get(
+    tones = _normalize_tones(tone)
+    primary_tone = tones[0] if tones else "Professional"
+    tone_label = " & ".join(tones) if tones else "Professional"
+
+    opener = TONE_OPENERS.get(primary_tone, TONE_OPENERS["Professional"]).get(
         channel, TONE_OPENERS["Professional"]["LinkedIn"]
     )
+    tone = tone_label
     cta = OBJECTIVE_CTAS.get(objective, OBJECTIVE_CTAS["Brand Awareness"])
     tag = _build_hashtag(product)
     variant = variation_index % 3

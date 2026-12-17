@@ -1,4 +1,4 @@
-import { EMPTY_BRIEF } from '../data/briefOptions.js'
+import { EMPTY_BRIEF, normalizeTones } from '../data/briefOptions.js'
 
 const SETTINGS_KEY = 'marketflow_settings_v1'
 export const SETTINGS_UPDATED_EVENT = 'marketflow:settings-updated'
@@ -50,7 +50,7 @@ export const DEFAULT_SETTINGS = {
     themeMode: 'system',
   },
   contentDefaults: {
-    tone: 'Professional',
+    tone: ['Professional'],
     channels: ['LinkedIn'],
     language: 'English (US)',
     hashtags: '#MarketFlow #B2BMarketing',
@@ -82,6 +82,10 @@ function mergeSettings(raw) {
     contentDefaults: {
       ...defaults.contentDefaults,
       ...(raw.contentDefaults || {}),
+      tone:
+        raw.contentDefaults?.tone !== undefined
+          ? normalizeTones(raw.contentDefaults.tone)
+          : defaults.contentDefaults.tone,
       channels: Array.isArray(raw.contentDefaults?.channels)
         ? raw.contentDefaults.channels
         : defaults.contentDefaults.channels,
@@ -175,7 +179,7 @@ export function buildDefaultBrief() {
 
   return {
     ...EMPTY_BRIEF,
-    tone: contentDefaults.tone || '',
+    tone: normalizeTones(contentDefaults.tone),
     channels: Array.isArray(contentDefaults.channels) ? [...contentDefaults.channels] : [],
     additionalInstructions: notes.join('\n'),
   }

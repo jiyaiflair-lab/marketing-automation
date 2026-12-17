@@ -1,3 +1,5 @@
+import { normalizeTones } from '../data/briefOptions.js'
+
 const TONE_OPENERS = {
   Professional: {
     LinkedIn: 'Introducing a smarter way forward:',
@@ -68,11 +70,13 @@ export function generateChannelDraft(brief, channel, variationIndex = 0) {
   const description = brief.productDescription.trim()
   const audience = brief.targetAudience.trim()
   const objective = brief.objective
-  const tone = brief.tone
+  const tones = normalizeTones(brief.tone)
+  const primaryTone = tones[0] || 'Professional'
+  const tone = tones.length > 0 ? tones.join(' & ') : 'Professional'
   const instructions = brief.additionalInstructions?.trim()
   const messages = parseKeyMessages(brief.keyMessages)
 
-  const opener = TONE_OPENERS[tone]?.[channel] || TONE_OPENERS.Professional[channel]
+  const opener = TONE_OPENERS[primaryTone]?.[channel] || TONE_OPENERS.Professional[channel]
   const cta = OBJECTIVE_CTAS[objective] || OBJECTIVE_CTAS['Brand Awareness']
   const tag = buildHashtag(product)
   const variant = variationIndex % 3

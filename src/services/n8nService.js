@@ -1,3 +1,5 @@
+import { normalizeTones } from '../data/briefOptions.js'
+
 const DEFAULT_SUBMIT_WEBHOOK_URL = '/api/n8n/webhook-test/campaign-submit'
 const REQUEST_TIMEOUT_MS = 20000
 
@@ -18,7 +20,7 @@ export function buildCampaignWebhookPayload(brief) {
     target_audience: (brief.targetAudience || '').trim(),
     objective: brief.objective || '',
     key_messages: (brief.keyMessages || '').trim(),
-    tone: brief.tone || '',
+    tone: normalizeTones(brief.tone),
     channels: Array.isArray(brief.channels) ? [...brief.channels] : [],
     additional_instructions: (brief.additionalInstructions || '').trim(),
     submitted_at: new Date().toISOString(),

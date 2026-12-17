@@ -1,3 +1,5 @@
+import { normalizeTones } from '../data/briefOptions.js'
+
 const API_BASE = (import.meta?.env?.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
 async function requestJson(path, options = {}) {
@@ -45,7 +47,7 @@ export function saveCampaignToBackend(brief) {
       targetAudience: (brief.targetAudience || '').trim(),
       objective: brief.objective,
       keyMessages: (brief.keyMessages || '').trim(),
-      tone: brief.tone,
+      tone: normalizeTones(brief.tone),
       channels: Array.isArray(brief.channels) ? brief.channels : [],
       additionalInstructions: (brief.additionalInstructions || '').trim(),
       sheetSynced: Boolean(brief.sheetSynced),
@@ -105,5 +107,26 @@ export function regenerateContentOnBackend(contentId, additionalInstructions) {
 export function deleteContentOnBackend(contentId) {
   return requestJson(`/content/${encodeURIComponent(contentId)}`, {
     method: 'DELETE',
+  })
+}
+
+export function fetchApprovalQueue({ search = '', platform = 'All', status = 'All' } = {}) {
+  const params = new URLSearchParams()
+  if (search.trim()) params.set('search', search.trim())
+  if (platform && platform !== 'All') params.set('platform', platform)
+  if (status && status !== 'All') params.set('status', status)
+  const qs = params.toString()
+  return requestJson(`/approvals${qs ? `?${qs}` : ''}`)
+}
+
+export function reviewApprovalItem(contentId, { decision, text, comment = '', actor = 'Alex Rivera' }) {
+  return requestJson(`/approvals/${encodeURIComponent(contentId)}/review`, {
+    method: 'POST',
+    body: JSON.stringify({
+      decision,
+      text,
+      comment,
+      actor,
+    }),
   })
 }

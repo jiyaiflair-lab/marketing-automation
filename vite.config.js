@@ -3,6 +3,10 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 const proxyConfig = {
+  '/api/approvals': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
   '/api/campaigns': {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,

@@ -2,6 +2,14 @@ from ..models import Campaign, ContentItem, GenerationRequest
 from ..schemas import CampaignResponse, ContentItemResponse, GenerationStatusResponse
 
 
+def _parse_tones(raw: str | list[str] | None) -> list[str]:
+    if isinstance(raw, list):
+        return [str(t).strip() for t in raw if str(t).strip()]
+    if isinstance(raw, str):
+        return [t.strip() for t in raw.split(",") if t.strip()]
+    return []
+
+
 def campaign_to_response(model: Campaign) -> CampaignResponse:
     return CampaignResponse(
         campaign_id=model.campaign_id,
@@ -11,7 +19,7 @@ def campaign_to_response(model: Campaign) -> CampaignResponse:
         targetAudience=model.target_audience,
         objective=model.objective,
         keyMessages=model.key_messages,
-        tone=model.tone,
+        tone=_parse_tones(model.tone),
         channels=list(model.channels or []),
         additionalInstructions=model.additional_instructions,
         sheetSynced=bool(model.sheet_synced),

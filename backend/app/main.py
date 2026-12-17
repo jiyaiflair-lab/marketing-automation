@@ -6,20 +6,14 @@ from sqlalchemy.orm import Session
 
 from .config import FRONTEND_ORIGINS
 from .database import SessionLocal, get_db, init_db
+from .routes.approvals import router as approvals_router
 from .routes.campaigns import router as campaigns_router
 from .routes.content import router as content_router
-from .services.seed import seed_initial_data
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    session_factory = getattr(app.state, "session_factory", SessionLocal)
-    db = session_factory()
-    try:
-        seed_initial_data(db)
-    finally:
-        db.close()
     yield
 
 
@@ -48,3 +42,4 @@ def health_check(db: Session = Depends(get_db)):
 
 app.include_router(campaigns_router)
 app.include_router(content_router)
+app.include_router(approvals_router)

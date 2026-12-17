@@ -2,6 +2,14 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 ALLOWED_CHANNELS = {"LinkedIn", "Instagram", "Internal Announcement"}
+ALLOWED_TONES = {
+    "Professional",
+    "Friendly",
+    "Persuasive",
+    "Informative",
+    "Creative",
+    "Conversational",
+}
 GENERATION_STATUSES = Literal["Queued", "Processing", "Completed", "Failed"]
 
 
@@ -13,10 +21,23 @@ class CampaignPayload(BaseModel):
     targetAudience: str = Field(..., min_length=1, max_length=500)
     objective: str = Field(..., min_length=1, max_length=120)
     keyMessages: str = ""
-    tone: str = Field(..., min_length=1, max_length=80)
+    tone: list[str] | str = Field(...)
     channels: list[str] = Field(..., min_length=1)
     additionalInstructions: str = ""
     sheetSynced: bool = True
+
+    @field_validator("tone")
+    @classmethod
+    def validate_tone(cls, value: list[str] | str) -> list[str]:
+        raw_items = value if isinstance(value, list) else str(value).split(",")
+        cleaned: list[str] = []
+        for item in raw_items:
+            t = str(item).strip()
+            if t in ALLOWED_TONES and t not in cleaned:
+                cleaned.append(t)
+        if not cleaned:
+            raise ValueError("Select at least one supported tone.")
+        return cleaned
 
     @field_validator("channels")
     @classmethod
@@ -35,7 +56,7 @@ class CampaignResponse(BaseModel):
     targetAudience: str
     objective: str
     keyMessages: str
-    tone: str
+    tone: list[str]
     channels: list[str]
     additionalInstructions: str
     sheetSynced: bool
@@ -115,3 +136,23 @@ class GenerationStatusResponse(BaseModel):
 
 class RegenerateDraftRequest(BaseModel):
     additional_instructions: str | None = None
+
+
+class ApprovalSummaryCounts(BaseModel):
+    pendingApproval: int = 0
+    approved: int = 0
+    rejected: int = 0
+    changesRequested: int = 0
+
+
+class ApprovalQueueResponse(BaseModel):
+    items: list[ContentItemResponse]
+    campaigns: dict[str, CampaignResponse]
+    counts: ApprovalSummaryCounts
+
+
+class ApprovalReviewRequest(BaseModel):
+    decision: Literal["approve", "reject", "request_changes", "save_copy"]
+    text: str | None = None
+    comment: str = ""
+    actor: str = "Alex Rivera"

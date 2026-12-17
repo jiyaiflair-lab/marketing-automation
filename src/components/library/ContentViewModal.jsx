@@ -1,4 +1,5 @@
 import { Calendar, Edit3, X } from 'lucide-react'
+import { formatToneDisplay } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
 
@@ -73,7 +74,7 @@ export function ContentViewModal({ content, campaign, onClose, onEdit }) {
                   Tone
                 </span>
                 <span className="mt-0.5 block font-semibold text-slate-800 dark:text-slate-200">
-                  {campaign.tone || '—'}
+                  {formatToneDisplay(campaign.tone)}
                 </span>
               </div>
             </div>

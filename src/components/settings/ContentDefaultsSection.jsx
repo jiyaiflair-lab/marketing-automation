@@ -1,5 +1,5 @@
 import { Check, SlidersHorizontal } from 'lucide-react'
-import { CHANNELS, TONES } from '../../data/briefOptions'
+import { CHANNELS, normalizeTones, TONES } from '../../data/briefOptions'
 import { LANGUAGE_OPTIONS } from '../../services/settingsStore'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
@@ -9,7 +9,14 @@ const INPUT_CLASS =
 /**
  * Content Defaults section for prefilling new campaign briefs.
  */
-export function ContentDefaultsSection({ defaults, onChange, onToggleChannel }) {
+export function ContentDefaultsSection({
+  defaults,
+  onChange,
+  onToggleTone,
+  onToggleChannel,
+}) {
+  const selectedTones = normalizeTones(defaults.tone)
+
   return (
     <SettingsSectionCard
       id="settings-content-defaults"
@@ -18,49 +25,54 @@ export function ContentDefaultsSection({ defaults, onChange, onToggleChannel }) 
       description="Defaults automatically prefill newly created campaign briefs without changing existing ones."
     >
       <div className="space-y-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="settings-default-tone"
-              className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Default Tone
-            </label>
-            <select
-              id="settings-default-tone"
-              value={defaults.tone}
-              onChange={(e) => onChange('tone', e.target.value)}
-              className={INPUT_CLASS}
-            >
-              <option value="">None (select manually)</option>
-              {TONES.map((tone) => (
-                <option key={tone} value={tone}>
-                  {tone}
-                </option>
-              ))}
-            </select>
+        <div>
+          <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Default Tones
+          </span>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Default tones">
+            {TONES.map((tone) => {
+              const checked = selectedTones.includes(tone)
+              return (
+                <button
+                  key={tone}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  onClick={() => onToggleTone(tone)}
+                  className={[
+                    'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
+                    checked
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 ring-1 ring-indigo-500/30 dark:border-indigo-400 dark:bg-indigo-500/20 dark:text-indigo-200'
+                      : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800',
+                  ].join(' ')}
+                >
+                  {checked && <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />}
+                  <span>{tone}</span>
+                </button>
+              )
+            })}
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="settings-default-language"
-              className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Default Language
-            </label>
-            <select
-              id="settings-default-language"
-              value={defaults.language}
-              onChange={(e) => onChange('language', e.target.value)}
-              className={INPUT_CLASS}
-            >
-              {LANGUAGE_OPTIONS.map((lang) => (
-                <option key={lang} value={lang}>
-                  {lang}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div>
+          <label
+            htmlFor="settings-default-language"
+            className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+          >
+            Default Language
+          </label>
+          <select
+            id="settings-default-language"
+            value={defaults.language}
+            onChange={(e) => onChange('language', e.target.value)}
+            className={INPUT_CLASS}
+          >
+            {LANGUAGE_OPTIONS.map((lang) => (
+              <option key={lang} value={lang}>
+                {lang}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Default Channels */}

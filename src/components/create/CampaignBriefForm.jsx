@@ -8,7 +8,7 @@ import {
   Save,
   Sparkles,
 } from 'lucide-react'
-import { CHANNELS, OBJECTIVES, TONES } from '../../data/briefOptions'
+import { CHANNELS, normalizeTones, OBJECTIVES, TONES } from '../../data/briefOptions'
 
 const INPUT_BASE =
   'w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500'
@@ -50,6 +50,7 @@ export function CampaignBriefForm({
   hasActiveCampaign,
   hasUnsyncedChanges,
   onFieldChange,
+  onToggleTone,
   onToggleChannel,
   onSaveAsDraft,
   onSubmitCampaign,
@@ -202,25 +203,41 @@ export function CampaignBriefForm({
 
         {/* Tone */}
         <div>
-          <FieldLabel htmlFor="tone-select" label="Tone" required />
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tone">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="tone-group"
+              className="block text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-300"
+            >
+              Tone<span className="ml-0.5 text-rose-500">*</span>
+            </label>
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
+              Select one or more
+            </span>
+          </div>
+          <div
+            id="tone-group"
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Tone"
+          >
             {TONES.map((toneOption) => {
-              const selected = brief.tone === toneOption
+              const selected = normalizeTones(brief.tone).includes(toneOption)
               return (
                 <button
                   key={toneOption}
                   type="button"
-                  role="radio"
+                  role="checkbox"
                   aria-checked={selected}
-                  onClick={() => onFieldChange('tone', toneOption)}
+                  onClick={() => onToggleTone(toneOption)}
                   className={[
-                    'rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
+                    'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
                     selected
                       ? 'border-indigo-500 bg-indigo-50 text-indigo-700 ring-1 ring-indigo-500/30 dark:border-indigo-400 dark:bg-indigo-500/20 dark:text-indigo-200'
                       : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800',
                   ].join(' ')}
                 >
-                  {toneOption}
+                  {selected && <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />}
+                  <span>{toneOption}</span>
                 </button>
               )
             })}

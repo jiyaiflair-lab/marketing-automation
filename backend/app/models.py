@@ -24,7 +24,7 @@ class Campaign(Base):
     target_audience: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     objective: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     key_messages: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    tone: Mapped[str] = mapped_column(String(80), nullable=False, default="Professional")
+    tone: Mapped[str] = mapped_column(Text, nullable=False, default="Professional")
     channels: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
     additional_instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
     sheet_synced: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

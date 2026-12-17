@@ -52,9 +52,33 @@ export const EMPTY_BRIEF = {
   targetAudience: '',
   objective: '',
   keyMessages: '',
-  tone: '',
+  tone: [],
   channels: [],
   additionalInstructions: '',
   sheetSynced: false,
   lastSyncedAt: null,
+}
+
+/**
+ * Normalizes a tone value (array or comma-separated string) into a clean string array.
+ */
+export function normalizeTones(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean)
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+/**
+ * Formats one or more tones for display in metadata views.
+ */
+export function formatToneDisplay(value) {
+  const list = normalizeTones(value)
+  return list.length > 0 ? list.join(', ') : '—'
 }

@@ -5,16 +5,12 @@ import {
   upsertContentOnBackend,
 } from './apiClient.js'
 import { buildContentTitle } from './draftGenerator.js'
-import {
-  buildRelativeFutureDateTime,
-  formatDisplayDate,
-  formatDisplayDateTime,
-} from './dateUtils.js'
+import { formatDisplayDate, formatDisplayDateTime } from './dateUtils.js'
 
 const CAMPAIGNS_KEY = 'marketflow_campaigns_v1'
 const CONTENTS_KEY = 'marketflow_contents_v1'
 const ACTIVE_CAMPAIGN_KEY = 'marketflow_active_campaign_v1'
-const SCHEMA_VERSION_KEY = 'marketflow_schema_v2'
+const SCHEMA_VERSION_KEY = 'marketflow_schema_v3'
 
 export const STORE_UPDATED_EVENT = 'marketflow:store-updated'
 
@@ -33,411 +29,6 @@ function createActivity(actor, action, note = '') {
     note,
     createdAt: formatDisplayDateTime(new Date()),
   }
-}
-
-function getSeedCampaigns() {
-  return [
-    {
-      campaign_id: 'cmp-seed-01',
-      campaignName: 'Q1 Platform Release',
-      productName: 'MarketFlow Studio 2.0',
-      productDescription:
-        'Unified campaign planning, multi-channel drafting, and automated approval routing for lean marketing teams.',
-      targetAudience: 'B2B SaaS marketing leads and content strategists',
-      objective: 'Product Launch',
-      keyMessages:
-        'Cut campaign turnaround time in half\nKeep brand voice consistent across every channel',
-      tone: 'Professional',
-      channels: ['LinkedIn', 'Instagram', 'Internal Announcement'],
-      additionalInstructions: 'Highlight faster team approvals.',
-      sheetSynced: true,
-      lastSyncedAt: '2026-12-10T09:00:00.000Z',
-      updatedAt: '2026-12-10T09:00:00.000Z',
-    },
-    {
-      campaign_id: 'cmp-seed-02',
-      campaignName: 'Winter Demand Gen',
-      productName: 'Workflow Playbooks',
-      productDescription:
-        'Ready-to-use templates that help growth teams ship high-converting social and newsletter campaigns.',
-      targetAudience: 'Growth marketers and demand generation managers',
-      objective: 'Lead Generation',
-      keyMessages: 'Proven campaign templates\nLaunch in minutes instead of days',
-      tone: 'Persuasive',
-      channels: ['LinkedIn', 'Instagram'],
-      additionalInstructions: '',
-      sheetSynced: true,
-      lastSyncedAt: '2026-12-12T14:30:00.000Z',
-      updatedAt: '2026-12-12T14:30:00.000Z',
-    },
-    {
-      campaign_id: 'cmp-seed-03',
-      campaignName: 'Customer Summit 2026',
-      productName: 'MarketFlow Live Summit',
-      productDescription:
-        'Annual virtual gathering featuring live campaign tear-downs, benchmark reports, and product roadmap previews.',
-      targetAudience: 'Existing customers and community members',
-      objective: 'Event Promotion',
-      keyMessages: 'Live sessions with marketing leaders\nEarly-bird seat reservation open now',
-      tone: 'Friendly',
-      channels: ['LinkedIn', 'Internal Announcement'],
-      additionalInstructions: 'Include clear registration reminder.',
-      sheetSynced: true,
-      lastSyncedAt: '2026-12-13T11:15:00.000Z',
-      updatedAt: '2026-12-13T11:15:00.000Z',
-    },
-    {
-      campaign_id: 'cmp-seed-04',
-      campaignName: 'Brand Refresh 2026',
-      productName: 'MarketFlow Design System',
-      productDescription:
-        'Refreshed visual identity, accessible color tokens, and cohesive creative guidelines across all touchpoints.',
-      targetAudience: 'Design-forward product and brand teams',
-      objective: 'Brand Awareness',
-      keyMessages: 'Modern indigo-violet visual language\nBuilt for clarity and speed',
-      tone: 'Creative',
-      channels: ['Instagram', 'LinkedIn'],
-      additionalInstructions: '',
-      sheetSynced: true,
-      lastSyncedAt: '2026-12-14T16:45:00.000Z',
-      updatedAt: '2026-12-14T16:45:00.000Z',
-    },
-  ]
-}
-
-function getSeedContents() {
-  const slot1 = buildRelativeFutureDateTime(2, 10, 0)
-  const slot2 = buildRelativeFutureDateTime(4, 14, 30)
-
-  return [
-    {
-      content_id: 'cnt-seed-01',
-      campaign_id: 'cmp-seed-01',
-      title: 'Q1 Platform Release — LinkedIn',
-      campaignName: 'Q1 Platform Release',
-      platform: 'LinkedIn',
-      date: 'Dec 10, 2026',
-      submittedAt: 'Dec 9, 2026',
-      scheduledAt: null,
-      status: 'Published',
-      text: 'Introducing a smarter way forward: MarketFlow Studio 2.0.\n\nBuilt for B2B SaaS marketing leads who want unified campaign planning and faster team approvals across every channel.\n\n#MarketFlow #ProductLaunch',
-      generatedText:
-        'Introducing a smarter way forward: MarketFlow Studio 2.0.\n\nBuilt for B2B SaaS marketing leads who want unified campaign planning and faster team approvals across every channel.\n\n#MarketFlow #ProductLaunch',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [
-        {
-          id: 'cmt-seed-1',
-          author: 'Alex Rivera',
-          action: 'Approved',
-          text: 'Strong opening hook and clear value prop.',
-          createdAt: 'Dec 9, 2026 at 4:15 PM',
-        },
-      ],
-      activityHistory: [
-        {
-          id: 'act-seed-1',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: '',
-          createdAt: 'Dec 9, 2026 at 2:00 PM',
-        },
-        {
-          id: 'act-seed-2',
-          actor: 'Alex Rivera',
-          action: 'Approved',
-          note: 'Strong opening hook and clear value prop.',
-          createdAt: 'Dec 9, 2026 at 4:15 PM',
-        },
-        {
-          id: 'act-seed-3',
-          actor: 'Maya Lin',
-          action: 'Published',
-          note: 'Live on LinkedIn',
-          createdAt: 'Dec 10, 2026 at 9:00 AM',
-        },
-      ],
-      updatedAt: '2026-12-10T09:00:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-02',
-      campaign_id: 'cmp-seed-02',
-      title: 'Winter Demand Gen — LinkedIn',
-      campaignName: 'Winter Demand Gen',
-      platform: 'LinkedIn',
-      date: formatDisplayDate(new Date(slot1)),
-      submittedAt: 'Dec 11, 2026',
-      scheduledAt: slot1,
-      status: 'Scheduled',
-      text: 'Still losing hours to manual workflows? Workflow Playbooks gives growth marketers ready-to-use templates to launch campaigns in minutes.\n\n#GrowthMarketing #DemandGen',
-      generatedText:
-        'Still losing hours to manual workflows? Workflow Playbooks gives growth marketers ready-to-use templates to launch campaigns in minutes.\n\n#GrowthMarketing #DemandGen',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [
-        {
-          id: 'cmt-seed-2',
-          author: 'Alex Rivera',
-          action: 'Approved',
-          text: 'Ready for LinkedIn scheduling.',
-          createdAt: 'Dec 12, 2026 at 11:00 AM',
-        },
-      ],
-      activityHistory: [
-        {
-          id: 'act-seed-4',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: '',
-          createdAt: 'Dec 11, 2026 at 3:10 PM',
-        },
-        {
-          id: 'act-seed-5',
-          actor: 'Alex Rivera',
-          action: 'Approved',
-          note: 'Ready for LinkedIn scheduling.',
-          createdAt: 'Dec 12, 2026 at 11:00 AM',
-        },
-        {
-          id: 'act-seed-6',
-          actor: 'Maya Lin',
-          action: 'Scheduled',
-          note: `Scheduled for ${formatDisplayDateTime(slot1)}`,
-          createdAt: 'Dec 12, 2026 at 2:30 PM',
-        },
-      ],
-      updatedAt: '2026-12-12T14:30:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-03',
-      campaign_id: 'cmp-seed-03',
-      title: 'Customer Summit 2026 — Internal Announcement',
-      campaignName: 'Customer Summit 2026',
-      platform: 'Internal Announcement',
-      date: 'Dec 13, 2026',
-      submittedAt: 'Dec 13, 2026',
-      scheduledAt: null,
-      status: 'Approved',
-      text: 'Announcement: Customer Summit 2026 — MarketFlow Live Summit\n\nHey team! Early-bird registration opens this week. Please share the invite link with key customer accounts.',
-      generatedText:
-        'Announcement: Customer Summit 2026 — MarketFlow Live Summit\n\nHey team! Early-bird registration opens this week. Please share the invite link with key customer accounts.',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [
-        {
-          id: 'cmt-seed-3',
-          author: 'Jordan Lee',
-          action: 'Approved',
-          text: 'Approved — please pick a launch morning slot on the calendar.',
-          createdAt: 'Dec 13, 2026 at 11:15 AM',
-        },
-      ],
-      activityHistory: [
-        {
-          id: 'act-seed-7',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: '',
-          createdAt: 'Dec 13, 2026 at 9:40 AM',
-        },
-        {
-          id: 'act-seed-8',
-          actor: 'Jordan Lee',
-          action: 'Approved',
-          note: 'Approved — please pick a launch morning slot on the calendar.',
-          createdAt: 'Dec 13, 2026 at 11:15 AM',
-        },
-      ],
-      updatedAt: '2026-12-13T11:15:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-04',
-      campaign_id: 'cmp-seed-04',
-      title: 'Brand Refresh 2026 — Instagram',
-      campaignName: 'Brand Refresh 2026',
-      platform: 'Instagram',
-      date: 'Dec 14, 2026',
-      submittedAt: 'Dec 14, 2026',
-      scheduledAt: null,
-      status: 'Rejected',
-      text: 'Less friction. More flow. Meet the newest chapter of our MarketFlow Design System ✨\n\n#BrandRefresh #DesignSystems',
-      generatedText:
-        'Less friction. More flow. Meet the newest chapter of our MarketFlow Design System ✨\n\n#BrandRefresh #DesignSystems',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [
-        {
-          id: 'cmt-seed-4',
-          author: 'Alex Rivera',
-          action: 'Rejected',
-          text: 'Hold off until final visual carousel assets are signed off by Brand.',
-          createdAt: 'Dec 14, 2026 at 4:45 PM',
-        },
-      ],
-      activityHistory: [
-        {
-          id: 'act-seed-9',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: '',
-          createdAt: 'Dec 14, 2026 at 1:15 PM',
-        },
-        {
-          id: 'act-seed-10',
-          actor: 'Alex Rivera',
-          action: 'Rejected',
-          note: 'Hold off until final visual carousel assets are signed off by Brand.',
-          createdAt: 'Dec 14, 2026 at 4:45 PM',
-        },
-      ],
-      updatedAt: '2026-12-14T16:45:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-05',
-      campaign_id: 'cmp-seed-02',
-      title: 'Winter Demand Gen — Instagram',
-      campaignName: 'Winter Demand Gen',
-      platform: 'Instagram',
-      date: 'Dec 15, 2026',
-      submittedAt: null,
-      scheduledAt: null,
-      status: 'Draft',
-      text: 'Ready to level up your daily workflow? 🚀 Workflow Playbooks helps growth teams launch high-converting campaigns in minutes.\n\n#MarketingFlow #ContentStrategy',
-      generatedText:
-        'Ready to level up your daily workflow? 🚀 Workflow Playbooks helps growth teams launch high-converting campaigns in minutes.\n\n#MarketingFlow #ContentStrategy',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [],
-      activityHistory: [
-        {
-          id: 'act-seed-11',
-          actor: 'Maya Lin',
-          action: 'Created draft',
-          note: '',
-          createdAt: 'Dec 15, 2026 at 10:20 AM',
-        },
-      ],
-      updatedAt: '2026-12-15T10:20:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-06',
-      campaign_id: 'cmp-seed-01',
-      title: 'Q1 Platform Release — Instagram',
-      campaignName: 'Q1 Platform Release',
-      platform: 'Instagram',
-      date: 'Dec 15, 2026',
-      submittedAt: 'Dec 15, 2026',
-      scheduledAt: null,
-      status: 'Pending Approval',
-      text: 'Say hello to MarketFlow Studio 2.0 ✨\n\nUnified campaign planning, multi-channel drafting, and faster approvals — built for lean marketing teams.\n\n• Cut turnaround time in half\n• Keep brand voice consistent\n\n#MarketFlow #ProductLaunch #MarketingOps',
-      generatedText:
-        'Say hello to MarketFlow Studio 2.0 ✨\n\nUnified campaign planning, multi-channel drafting, and faster approvals — built for lean marketing teams.\n\n• Cut turnaround time in half\n• Keep brand voice consistent\n\n#MarketFlow #ProductLaunch #MarketingOps',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [],
-      activityHistory: [
-        {
-          id: 'act-seed-12',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: 'Ready for Q1 social review',
-          createdAt: 'Dec 15, 2026 at 3:45 PM',
-        },
-      ],
-      updatedAt: '2026-12-15T15:45:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-07',
-      campaign_id: 'cmp-seed-03',
-      title: 'Customer Summit 2026 — LinkedIn',
-      campaignName: 'Customer Summit 2026',
-      platform: 'LinkedIn',
-      date: 'Dec 15, 2026',
-      submittedAt: 'Dec 15, 2026',
-      scheduledAt: null,
-      status: 'Changes Requested',
-      text: 'Quick story we are thrilled to share with you!\n\nMarketFlow Live Summit brings together marketing leaders for live campaign tear-downs and roadmap previews.\n\nSave your spot early and join us live!\n\n#MarketFlow #CustomerSummit',
-      generatedText:
-        'Quick story we are thrilled to share with you!\n\nMarketFlow Live Summit brings together marketing leaders for live campaign tear-downs and roadmap previews.\n\nSave your spot early and join us live!\n\n#MarketFlow #CustomerSummit',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [
-        {
-          id: 'cmt-seed-5',
-          author: 'Jordan Lee',
-          action: 'Changes Requested',
-          text: 'Please mention the early-bird registration deadline and add 2 bullet highlights on the speaker sessions.',
-          createdAt: 'Dec 15, 2026 at 5:10 PM',
-        },
-      ],
-      activityHistory: [
-        {
-          id: 'act-seed-13',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: '',
-          createdAt: 'Dec 15, 2026 at 1:30 PM',
-        },
-        {
-          id: 'act-seed-14',
-          actor: 'Jordan Lee',
-          action: 'Requested changes',
-          note: 'Please mention the early-bird registration deadline and add 2 bullet highlights on the speaker sessions.',
-          createdAt: 'Dec 15, 2026 at 5:10 PM',
-        },
-      ],
-      updatedAt: '2026-12-15T17:10:00.000Z',
-    },
-    {
-      content_id: 'cnt-seed-08',
-      campaign_id: 'cmp-seed-01',
-      title: 'Q1 Platform Release — Internal Announcement',
-      campaignName: 'Q1 Platform Release',
-      platform: 'Internal Announcement',
-      date: formatDisplayDate(new Date(slot2)),
-      submittedAt: 'Dec 14, 2026',
-      scheduledAt: slot2,
-      status: 'Scheduled',
-      text: 'Announcement: Q1 Platform Release — MarketFlow Studio 2.0\n\nTeam update: Our Q1 rollout goes live this week. Review the customer FAQ in the launch doc before external announcements.',
-      generatedText:
-        'Announcement: Q1 Platform Release — MarketFlow Studio 2.0\n\nTeam update: Our Q1 rollout goes live this week. Review the customer FAQ in the launch doc before external announcements.',
-      variationIndex: 0,
-      isEdited: false,
-      reviewerComments: [
-        {
-          id: 'cmt-seed-6',
-          author: 'Alex Rivera',
-          action: 'Approved',
-          text: 'Clear and concise for GTM teams.',
-          createdAt: 'Dec 14, 2026 at 3:00 PM',
-        },
-      ],
-      activityHistory: [
-        {
-          id: 'act-seed-15',
-          actor: 'Maya Lin',
-          action: 'Submitted for approval',
-          note: '',
-          createdAt: 'Dec 14, 2026 at 11:00 AM',
-        },
-        {
-          id: 'act-seed-16',
-          actor: 'Alex Rivera',
-          action: 'Approved',
-          note: 'Clear and concise for GTM teams.',
-          createdAt: 'Dec 14, 2026 at 3:00 PM',
-        },
-        {
-          id: 'act-seed-17',
-          actor: 'Maya Lin',
-          action: 'Scheduled',
-          note: `Scheduled for ${formatDisplayDateTime(slot2)}`,
-          createdAt: 'Dec 14, 2026 at 4:00 PM',
-        },
-      ],
-      updatedAt: '2026-12-14T16:00:00.000Z',
-    },
-  ]
 }
 
 function normalizeContentItem(item) {
@@ -469,44 +60,36 @@ function writeStorage(key, value) {
 
 function ensureInitialized() {
   if (typeof window === 'undefined') return
-  const seedCampaigns = getSeedCampaigns()
-  const seedContents = getSeedContents()
 
   if (window.localStorage.getItem(CAMPAIGNS_KEY) === null) {
-    window.localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify(seedCampaigns))
+    window.localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify([]))
   }
   if (window.localStorage.getItem(CONTENTS_KEY) === null) {
-    window.localStorage.setItem(CONTENTS_KEY, JSON.stringify(seedContents))
-    window.localStorage.setItem(SCHEMA_VERSION_KEY, '2')
+    window.localStorage.setItem(CONTENTS_KEY, JSON.stringify([]))
+    window.localStorage.setItem(SCHEMA_VERSION_KEY, '3')
     return
   }
 
-  // Migrate v1 seeded records smoothly without discarding user-created data
-  if (window.localStorage.getItem(SCHEMA_VERSION_KEY) !== '2') {
-    const existing = readStorage(CONTENTS_KEY, []) || []
-    const existingIds = new Set(existing.map((i) => i.content_id))
-    const seedById = new Map(seedContents.map((s) => [s.content_id, s]))
+  // Strip any legacy seeded demo items while preserving real user/DB data
+  if (window.localStorage.getItem(SCHEMA_VERSION_KEY) !== '3') {
+    const existingCampaigns = readStorage(CAMPAIGNS_KEY, []) || []
+    const realCampaigns = existingCampaigns.filter(
+      (c) => !String(c.campaign_id || '').startsWith('cmp-seed-')
+    )
+    window.localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify(realCampaigns))
 
-    const migrated = existing.map((item) => {
-      const normalized = normalizeContentItem(item)
-      if (normalized.status === 'Scheduled' && !normalized.scheduledAt) {
-        const seedMatch = seedById.get(normalized.content_id)
-        return {
-          ...normalized,
-          scheduledAt: seedMatch?.scheduledAt || buildRelativeFutureDateTime(2, 10, 0),
-        }
-      }
-      return normalized
-    })
+    const existingContents = readStorage(CONTENTS_KEY, []) || []
+    const realContents = existingContents
+      .filter((item) => !String(item.content_id || '').startsWith('cnt-seed-'))
+      .map(normalizeContentItem)
+    window.localStorage.setItem(CONTENTS_KEY, JSON.stringify(realContents))
 
-    for (const seedItem of seedContents) {
-      if (!existingIds.has(seedItem.content_id)) {
-        migrated.push(seedItem)
-      }
+    const activeId = window.localStorage.getItem(ACTIVE_CAMPAIGN_KEY)
+    if (activeId && activeId.startsWith('cmp-seed-')) {
+      window.localStorage.removeItem(ACTIVE_CAMPAIGN_KEY)
     }
 
-    window.localStorage.setItem(CONTENTS_KEY, JSON.stringify(migrated))
-    window.localStorage.setItem(SCHEMA_VERSION_KEY, '2')
+    window.localStorage.setItem(SCHEMA_VERSION_KEY, '3')
   }
 }
 
@@ -515,10 +98,7 @@ export function getCampaigns() {
   const list = readStorage(CAMPAIGNS_KEY, []) || []
   return list.map((c) => ({
     ...c,
-    sheetSynced:
-      typeof c.sheetSynced === 'boolean'
-        ? c.sheetSynced
-        : c.campaign_id?.startsWith('cmp-seed-'),
+    sheetSynced: Boolean(c.sheetSynced),
   }))
 }
 
