@@ -11,12 +11,14 @@ from app.main import app  # noqa: E402
 from app.database import SessionLocal, init_db  # noqa: E402
 from app.models import Campaign, ContentItem, GenerationRequest  # noqa: E402
 from app.services import draft_generator  # noqa: E402
+from tests.auth_helpers import get_or_create_user_headers  # noqa: E402
 
 
 @pytest.fixture()
 def client():
     init_db()
-    with TestClient(app) as test_client:
+    headers = get_or_create_user_headers()
+    with TestClient(app, headers=headers) as test_client:
         yield test_client
 
 

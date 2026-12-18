@@ -49,3 +49,53 @@ def init_db():
                     "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS google_calendar_id VARCHAR(255)"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS scheduled_timezone VARCHAR(64) NOT NULL DEFAULT 'UTC'"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS linkedin_post_id VARCHAR(255)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS linkedin_post_url VARCHAR(500)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS published_at VARCHAR(64)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS publish_error TEXT"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS provider VARCHAR(32) NOT NULL DEFAULT 'google'"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(64)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(120)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(64)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(120)"
+                )
+            )

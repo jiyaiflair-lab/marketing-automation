@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { CampaignBriefForm } from '../components/create/CampaignBriefForm'
 import { DraftWorkspace } from '../components/create/DraftWorkspace'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { EMPTY_BRIEF, normalizeTones } from '../data/briefOptions'
 import {
@@ -53,6 +54,7 @@ function validateBrief(brief) {
  */
 export function CreateContentPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { isApprover, user } = useAuth()
   const { showToast } = useToast()
 
   const urlCampaignId = searchParams.get('campaignId')
@@ -516,12 +518,15 @@ export function CreateContentPage() {
 
   const handleSubmitForApproval = async (draft) => {
     const campaignTitle = brief.campaignName?.trim() || draft.campaignName
-    const localUpdated = submitContentForApproval({
-      ...draft,
-      campaignName: campaignTitle,
-      title: buildContentTitle({ campaignName: campaignTitle }, draft.platform),
-      isEdited: draft.text !== (draft.generatedText ?? ''),
-    })
+    const localUpdated = submitContentForApproval(
+      {
+        ...draft,
+        campaignName: campaignTitle,
+        title: buildContentTitle({ campaignName: campaignTitle }, draft.platform),
+        isEdited: draft.text !== (draft.generatedText ?? ''),
+      },
+      user?.name || 'Creator'
+    )
 
     try {
       const persisted = await upsertContentOnBackend(localUpdated)
@@ -599,6 +604,7 @@ export function CreateContentPage() {
         selectedChannels={brief.channels}
         highlightedContentId={urlContentId}
         unlockedContentId={unlockedContentId}
+        canManageLocked={isApprover}
         onTextChange={handleDraftTextChange}
         onRegenerate={handleRequestRegenerate}
         onSaveDraft={handleSaveDraftCard}

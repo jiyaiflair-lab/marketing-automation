@@ -1,14 +1,42 @@
 import { normalizeTones } from '../data/briefOptions.js'
 
 const API_BASE = (import.meta?.env?.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+const AUTH_TOKEN_KEY = 'marketflow_auth_token_v1'
+export const AUTH_EXPIRED_EVENT = 'marketflow:auth-expired'
+
+export function getAuthToken() {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_KEY, token)
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 async function requestJson(path, options = {}) {
+  const token = getAuthToken()
+  const skipAuthEvent = Boolean(options.skipAuthEvent)
+  const fetchOptions = { ...options }
+  delete fetchOptions.skipAuthEvent
+
   const response = await fetch(`${API_BASE}${path}`, {
+    ...fetchOptions,
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
-    ...options,
   })
 
   if (response.status === 204) {
@@ -17,20 +45,30 @@ async function requestJson(path, options = {}) {
 
   const rawText = await response.text()
   let parsed = null
+  let jsonError = false
   if (rawText) {
     try {
       parsed = JSON.parse(rawText)
     } catch {
+      jsonError = true
       parsed = { detail: rawText }
     }
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !skipAuthEvent && typeof window !== 'undefined') {
+      setAuthToken('')
+      window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
+    }
     const message =
       parsed?.detail || parsed?.message || `Request failed with status ${response.status}`
     const error = new Error(typeof message === 'string' ? message : JSON.stringify(message))
     error.status = response.status
     throw error
+  }
+
+  if (jsonError) {
+    throw new Error('Unexpected non-JSON response from API. Ensure the backend proxy is running.')
   }
 
   return parsed
@@ -187,5 +225,84 @@ export function syncScheduledPostsToGoogle(timeZone) {
   const qs = timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : ''
   return requestJson(`/google-calendar/sync-scheduled${qs}`, {
     method: 'POST',
+  })
+}
+
+export function fetchLinkedInStatus() {
+  return requestJson('/linkedin/status')
+}
+
+export function getLinkedInAuthUrl(redirectUrl) {
+  const qs = redirectUrl ? `?redirect=${encodeURIComponent(redirectUrl)}` : ''
+  return requestJson(`/linkedin/auth-url${qs}`)
+}
+
+export function disconnectLinkedIn() {
+  return requestJson('/linkedin/disconnect', {
+    method: 'POST',
+  })
+}
+
+export function publishContentToLinkedIn(contentId, actor = 'Maya Lin') {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/publish-linkedin`, {
+    method: 'POST',
+    body: JSON.stringify({ actor }),
+  })
+}
+
+export function triggerDueLinkedInPosts() {
+  return requestJson('/linkedin/publish-due', {
+    method: 'POST',
+  })
+}
+
+export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
+  const params = new URLSearchParams()
+  if (search.trim()) params.set('search', search.trim())
+  if (category && category !== 'all') params.set('category', category)
+  if (platform && platform !== 'All') params.set('platform', platform)
+  const qs = params.toString()
+  return requestJson(`/audit-log${qs ? `?${qs}` : ''}`)
+}
+
+export function fetchAuthSetupStatus() {
+  return requestJson('/auth/setup-status', { skipAuthEvent: true })
+}
+
+export function bootstrapApproverAccount({ name, email, password, jobTitle }) {
+  return requestJson('/auth/bootstrap', {
+    method: 'POST',
+    skipAuthEvent: true,
+    body: JSON.stringify({ name, email, password, jobTitle }),
+  })
+}
+
+export function loginWithPassword({ email, password }) {
+  return requestJson('/auth/login', {
+    method: 'POST',
+    skipAuthEvent: true,
+    body: JSON.stringify({ email, password }),
+  })
+}
+
+export function fetchCurrentUser() {
+  return requestJson('/auth/me')
+}
+
+export function fetchTeamUsers() {
+  return requestJson('/users')
+}
+
+export function createTeamUser({ name, email, password, role, jobTitle }) {
+  return requestJson('/users', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password, role, jobTitle }),
+  })
+}
+
+export function updateTeamUser(userId, patch) {
+  return requestJson(`/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
   })
 }

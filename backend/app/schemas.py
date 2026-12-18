@@ -11,6 +11,56 @@ ALLOWED_TONES = {
     "Conversational",
 }
 GENERATION_STATUSES = Literal["Queued", "Processing", "Completed", "Failed"]
+USER_ROLES = Literal["creator", "approver"]
+
+
+class UserResponse(BaseModel):
+    user_id: str
+    name: str
+    email: str
+    role: USER_ROLES
+    jobTitle: str = ""
+    isActive: bool = True
+    createdAt: str = ""
+
+
+class AuthSetupStatusResponse(BaseModel):
+    needsSetup: bool
+    userCount: int
+
+
+class AuthBootstrapRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+    jobTitle: str = Field(default="Marketing Lead", max_length=120)
+
+
+class AuthLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class AuthTokenResponse(BaseModel):
+    accessToken: str
+    tokenType: str = "bearer"
+    user: UserResponse
+
+
+class CreateUserRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: USER_ROLES = "creator"
+    jobTitle: str = Field(default="", max_length=120)
+
+
+class UpdateUserRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    role: USER_ROLES | None = None
+    jobTitle: str | None = Field(default=None, max_length=120)
+    isActive: bool | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=128)
 
 
 class CampaignPayload(BaseModel):
@@ -61,6 +111,8 @@ class CampaignResponse(BaseModel):
     additionalInstructions: str
     sheetSynced: bool
     lastSyncedAt: str | None = None
+    createdById: str | None = None
+    createdByName: str | None = None
     updatedAt: str
 
 
@@ -74,8 +126,13 @@ class ContentItemPayload(BaseModel):
     date: str = ""
     submittedAt: str | None = None
     scheduledAt: str | None = None
+    scheduledTimeZone: str | None = None
     googleEventId: str | None = None
     googleCalendarId: str | None = None
+    linkedinPostId: str | None = None
+    linkedinPostUrl: str | None = None
+    publishedAt: str | None = None
+    publishError: str | None = None
     status: str = "Draft"
     text: str = ""
     generatedText: str = ""
@@ -95,8 +152,13 @@ class ContentItemResponse(BaseModel):
     date: str
     submittedAt: str | None = None
     scheduledAt: str | None = None
+    scheduledTimeZone: str = "UTC"
     googleEventId: str | None = None
     googleCalendarId: str | None = None
+    linkedinPostId: str | None = None
+    linkedinPostUrl: str | None = None
+    publishedAt: str | None = None
+    publishError: str | None = None
     status: str
     text: str
     generatedText: str
@@ -104,6 +166,8 @@ class ContentItemResponse(BaseModel):
     isEdited: bool
     reviewerComments: list[dict]
     activityHistory: list[dict]
+    createdById: str | None = None
+    createdByName: str | None = None
     updatedAt: str
 
 
@@ -208,3 +272,56 @@ class GoogleCalendarEventItem(BaseModel):
     location: str | None = None
     calendarId: str
     managedContentId: str | None = None
+
+
+class LinkedInStatusResponse(BaseModel):
+    configured: bool
+    connected: bool
+    memberName: str | None = None
+    memberEmail: str | None = None
+    profilePicture: str | None = None
+    tokenExpiresAt: str | None = None
+    daysUntilExpiry: int | None = None
+    expiringSoon: bool = False
+    needsReconnect: bool = False
+
+
+class LinkedInAuthUrlResponse(BaseModel):
+    authUrl: str
+
+
+class LinkedInPublishDueResponse(BaseModel):
+    publishedCount: int = 0
+    failedCount: int = 0
+    processedIds: list[str] = Field(default_factory=list)
+
+
+class AuditLogEntryResponse(BaseModel):
+    id: str
+    content_id: str
+    title: str
+    campaign_id: str
+    campaignName: str
+    platform: str
+    currentStatus: str
+    actor: str
+    action: str
+    category: Literal["approval", "publishing", "scheduling", "generation", "other"]
+    note: str = ""
+    createdAt: str = ""
+    timestamp: str | None = None
+    linkedinPostUrl: str | None = None
+    publishError: str | None = None
+
+
+class AuditLogSummaryResponse(BaseModel):
+    total: int = 0
+    approvals: int = 0
+    publishes: int = 0
+    failures: int = 0
+    scheduling: int = 0
+
+
+class AuditLogResponse(BaseModel):
+    entries: list[AuditLogEntryResponse] = Field(default_factory=list)
+    summary: AuditLogSummaryResponse = Field(default_factory=AuditLogSummaryResponse)

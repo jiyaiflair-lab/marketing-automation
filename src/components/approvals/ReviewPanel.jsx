@@ -21,6 +21,7 @@ import { StatusBadge } from '../ui/StatusBadge'
 export function ReviewPanel({
   item,
   campaign,
+  canReview = true,
   onClose,
   onSaveCopy,
   onApprove,
@@ -42,6 +43,7 @@ export function ReviewPanel({
   if (!item) return null
 
   const isPending = item.status === 'Pending Approval'
+  const canEditInReview = isPending && canReview
   const copyModified = previewText !== (item.text || '')
   const maxGuidance = PLATFORM_CHAR_GUIDANCE[item.platform]
   const comments = item.reviewerComments || []
@@ -169,14 +171,14 @@ export function ReviewPanel({
                 htmlFor="review-editable-preview"
                 className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
               >
-                {isPending ? 'Editable Content Preview' : 'Content Preview'}
+                {canEditInReview ? 'Editable Content Preview' : 'Content Preview'}
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   {previewText.length.toLocaleString()} chars
                   {maxGuidance ? ` / ${maxGuidance.toLocaleString()}` : ''}
                 </span>
-                {isPending && copyModified && (
+                {canEditInReview && copyModified && (
                   <button
                     type="button"
                     onClick={() => onSaveCopy(item.content_id, previewText)}
@@ -192,11 +194,11 @@ export function ReviewPanel({
               id="review-editable-preview"
               rows={8}
               value={previewText}
-              readOnly={!isPending}
+              readOnly={!canEditInReview}
               onChange={(e) => setPreviewText(e.target.value)}
               className={[
                 'w-full resize-y rounded-xl border p-3.5 text-sm leading-relaxed focus:outline-none',
-                isPending
+                canEditInReview
                   ? 'border-slate-200 bg-white text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
                   : 'border-slate-200/80 bg-slate-50/70 text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300',
               ].join(' ')}
@@ -274,7 +276,7 @@ export function ReviewPanel({
 
         {/* Footer Decision Controls */}
         <div className="border-t border-slate-200/80 bg-slate-50/70 px-5 py-4 sm:px-6 dark:border-slate-800 dark:bg-slate-950/60">
-          {isPending ? (
+          {isPending && canReview ? (
             <div className="space-y-3">
               <div>
                 <label
@@ -337,6 +339,7 @@ export function ReviewPanel({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 Current status: <strong className="text-slate-700 dark:text-slate-200">{item.status}</strong>
+                {isPending && !canReview ? ' · Only an Approver can review or approve pending posts.' : ''}
               </span>
               <div className="flex items-center gap-2">
                 {item.status === 'Changes Requested' && (

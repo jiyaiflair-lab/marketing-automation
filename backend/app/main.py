@@ -1,21 +1,57 @@
+import asyncio
 from contextlib import asynccontextmanager
+import logging
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .config import FRONTEND_ORIGINS
+from .config import (
+    FRONTEND_ORIGINS,
+    LINKEDIN_SCHEDULER_ENABLED,
+    LINKEDIN_SCHEDULER_INTERVAL_SECONDS,
+)
 from .database import SessionLocal, get_db, init_db
 from .routes.approvals import router as approvals_router
+from .routes.audit import router as audit_router
+from .routes.auth import router as auth_router
 from .routes.campaigns import router as campaigns_router
 from .routes.content import router as content_router
 from .routes.google_calendar import router as google_calendar_router
+from .routes.linkedin import router as linkedin_router
+from .services.linkedin import publish_due_linkedin_posts
+
+logger = logging.getLogger(__name__)
+
+
+async def _linkedin_auto_publish_loop(app: FastAPI) -> None:
+    """Periodically publishes due scheduled LinkedIn posts in the background."""
+    while True:
+        try:
+            session_factory = getattr(app.state, "session_factory", SessionLocal)
+            await asyncio.to_thread(publish_due_linkedin_posts, session_factory)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("LinkedIn background auto-publish check failed: %s", exc)
+        await asyncio.sleep(LINKEDIN_SCHEDULER_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    scheduler_task = None
+    if LINKEDIN_SCHEDULER_ENABLED:
+        scheduler_task = asyncio.create_task(_linkedin_auto_publish_loop(app))
+    try:
+        yield
+    finally:
+        if scheduler_task:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
@@ -41,7 +77,10 @@ def health_check(db: Session = Depends(get_db)):
     return {"status": "ok", "database": "connected"}
 
 
+app.include_router(auth_router)
 app.include_router(campaigns_router)
 app.include_router(content_router)
 app.include_router(approvals_router)
+app.include_router(audit_router)
 app.include_router(google_calendar_router)
+app.include_router(linkedin_router)

@@ -1,9 +1,14 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarClock, CheckCircle2, Clock, FileText, PenSquare } from 'lucide-react'
 import { RecentContentTable } from '../components/overview/RecentContentTable'
 import { StatCard } from '../components/ui/StatCard'
+import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
 import { useContentStore } from '../hooks/useContentStore'
 import { useSettingsStore } from '../hooks/useSettingsStore'
+import { publishContentToLinkedIn } from '../services/apiClient'
+import { upsertContent } from '../services/contentStore'
 
 /**
  * Overview dashboard page displaying key live metrics, quick actions, and recent content.
@@ -11,6 +16,39 @@ import { useSettingsStore } from '../hooks/useSettingsStore'
 export function OverviewPage() {
   const { contents } = useContentStore()
   const { settings } = useSettingsStore()
+  const { isApprover, user } = useAuth()
+  const { showToast } = useToast()
+  const [retryingId, setRetryingId] = useState(null)
+
+  const handleRetryPublish = async (item) => {
+    const actorName = user?.name?.trim() || settings.profile?.name?.trim() || 'Approver'
+    setRetryingId(item.content_id)
+    try {
+      const updated = await publishContentToLinkedIn(item.content_id, actorName)
+      upsertContent(updated, { syncBackend: false })
+      if (updated.status === 'Published') {
+        showToast({
+          title: 'Published to LinkedIn',
+          description: `"${updated.title}" is now live on your LinkedIn profile.`,
+          type: 'success',
+        })
+      } else {
+        showToast({
+          title: 'LinkedIn publish failed',
+          description: updated.publishError || 'Unable to publish to LinkedIn.',
+          type: 'error',
+        })
+      }
+    } catch (error) {
+      showToast({
+        title: 'LinkedIn publish failed',
+        description: error?.message || 'Unable to publish to LinkedIn.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
 
   const totalCount = contents.length
   const pendingCount = contents.filter((item) => item.status === 'Pending Approval').length
@@ -69,7 +107,7 @@ export function OverviewPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-            Welcome back, {settings.profile.name.split(' ')[0]}
+            Welcome back, {(user?.name || settings.profile.name).split(' ')[0]}
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Here is your live content pipeline across {settings.workspace.name}.
@@ -116,7 +154,11 @@ export function OverviewPage() {
 
       {/* Recent Content Table */}
       <div className="space-y-2">
-        <RecentContentTable items={recentItems} />
+        <RecentContentTable
+          items={recentItems}
+          retryingId={retryingId}
+          onRetryPublish={isApprover ? handleRetryPublish : undefined}
+        />
         <div className="flex justify-end">
           <Link
             to="/library"

@@ -29,6 +29,7 @@ export const CONTENT_STATUSES = [
   'Approved',
   'Scheduled',
   'Published',
+  'Failed',
   'Rejected',
 ]
 

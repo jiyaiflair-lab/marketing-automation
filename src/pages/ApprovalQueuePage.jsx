@@ -12,6 +12,7 @@ import { ApprovalQueueTable } from '../components/approvals/ApprovalQueueTable'
 import { ReviewPanel } from '../components/approvals/ReviewPanel'
 import { ContentFilterBar } from '../components/library/ContentFilterBar'
 import { StatCard } from '../components/ui/StatCard'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { APPROVAL_QUEUE_STATUSES } from '../data/briefOptions'
 import { useSettingsStore } from '../hooks/useSettingsStore'
@@ -34,6 +35,7 @@ const EMPTY_COUNTS = {
  */
 export function ApprovalQueuePage() {
   const navigate = useNavigate()
+  const { isApprover, user } = useAuth()
   const { showToast } = useToast()
   const { settings } = useSettingsStore()
 
@@ -135,7 +137,7 @@ export function ApprovalQueuePage() {
     setStatusFilter('All')
   }
 
-  const reviewerName = settings.profile?.name?.trim() || 'Alex Rivera'
+  const reviewerName = user?.name?.trim() || settings.profile?.name?.trim() || 'Approver'
 
   const handleSaveCopy = async (contentId, text) => {
     try {
@@ -313,6 +315,7 @@ export function ApprovalQueuePage() {
       <ReviewPanel
         item={activeReviewItem}
         campaign={activeCampaign}
+        canReview={isApprover}
         onClose={() => setSelectedContentId(null)}
         onSaveCopy={handleSaveCopy}
         onApprove={handleApprove}

@@ -13,7 +13,16 @@ export const LANGUAGE_OPTIONS = [
   'Japanese',
 ]
 
-export const TIMEZONE_OPTIONS = [
+export function getBrowserTimeZone() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return tz || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
+const BASE_TIMEZONE_OPTIONS = [
   'America/New_York',
   'America/Chicago',
   'America/Los_Angeles',
@@ -23,6 +32,12 @@ export const TIMEZONE_OPTIONS = [
   'Asia/Tokyo',
   'UTC',
 ]
+
+const detectedTimeZone = getBrowserTimeZone()
+
+export const TIMEZONE_OPTIONS = BASE_TIMEZONE_OPTIONS.includes(detectedTimeZone)
+  ? BASE_TIMEZONE_OPTIONS
+  : [detectedTimeZone, ...BASE_TIMEZONE_OPTIONS]
 
 export const DATE_FORMAT_OPTIONS = [
   'MMM D, YYYY',
@@ -43,7 +58,8 @@ export const DEFAULT_SETTINGS = {
     name: 'MarketFlow Studio',
     description: 'Centralized SaaS marketing content planning, review, and scheduling workspace.',
     language: 'English (US)',
-    timeZone: 'America/New_York',
+    timeZone: detectedTimeZone,
+    timeZoneCustomized: false,
     dateFormat: 'MMM D, YYYY',
   },
   appearance: {
@@ -75,9 +91,21 @@ function mergeSettings(raw) {
   const defaults = cloneDefaults()
   if (!raw || typeof raw !== 'object') return defaults
 
+  const rawWorkspace = raw.workspace || {}
+  const migratedTimeZone =
+    !rawWorkspace.timeZoneCustomized &&
+    rawWorkspace.timeZone === 'America/New_York' &&
+    detectedTimeZone !== 'America/New_York'
+      ? detectedTimeZone
+      : rawWorkspace.timeZone || defaults.workspace.timeZone
+
   return {
     profile: { ...defaults.profile, ...(raw.profile || {}) },
-    workspace: { ...defaults.workspace, ...(raw.workspace || {}) },
+    workspace: {
+      ...defaults.workspace,
+      ...rawWorkspace,
+      timeZone: migratedTimeZone,
+    },
     appearance: { ...defaults.appearance, ...(raw.appearance || {}) },
     contentDefaults: {
       ...defaults.contentDefaults,

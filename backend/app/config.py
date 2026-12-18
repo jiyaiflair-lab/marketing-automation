@@ -28,6 +28,31 @@ GOOGLE_REDIRECT_URI = os.getenv(
     "GOOGLE_REDIRECT_URI",
     "http://localhost:8000/api/google-calendar/callback",
 ).strip()
+
+LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "").strip()
+LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
+LINKEDIN_REDIRECT_URI = os.getenv(
+    "LINKEDIN_REDIRECT_URI",
+    "http://localhost:8000/api/linkedin/callback",
+).strip()
+LINKEDIN_SCHEDULER_ENABLED = os.getenv("LINKEDIN_SCHEDULER_ENABLED", "true").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
+LINKEDIN_SCHEDULER_INTERVAL_SECONDS = max(
+    5, int(os.getenv("LINKEDIN_SCHEDULER_INTERVAL_SECONDS", "30"))
+)
+LINKEDIN_EXPIRY_WARNING_DAYS = max(
+    1, int(os.getenv("LINKEDIN_EXPIRY_WARNING_DAYS", "7"))
+)
+
+AUTH_SECRET_KEY = os.getenv(
+    "AUTH_SECRET_KEY",
+    "marketflow-dev-secret-change-in-production",
+).strip()
+AUTH_TOKEN_EXPIRE_HOURS = max(1, int(os.getenv("AUTH_TOKEN_EXPIRE_HOURS", "168")))
+
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").strip().rstrip("/")
 
 FRONTEND_ORIGINS = [

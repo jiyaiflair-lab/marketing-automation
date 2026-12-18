@@ -12,13 +12,22 @@ export function DraftCard({
   campaignName,
   isHighlighted,
   unlockedContentId,
+  canManageLocked = true,
   onTextChange,
   onRegenerate,
   onSaveDraft,
   onSubmitApproval,
   onRequestUnlockForEdit,
 }) {
-  const isLockedStatus = draft.status === 'Approved' || draft.status === 'Scheduled'
+  const isApprovedOrScheduled =
+    draft.status === 'Approved' ||
+    draft.status === 'Scheduled' ||
+    draft.status === 'Publishing' ||
+    draft.status === 'Published'
+  const isCreatorPendingLock = !canManageLocked && draft.status === 'Pending Approval'
+  const isLockedStatus = isApprovedOrScheduled || isCreatorPendingLock
+  const canUnlock =
+    (draft.status === 'Approved' || draft.status === 'Scheduled') && canManageLocked
   const [isEditing, setIsEditing] = useState(isHighlighted && !isLockedStatus)
   const textareaRef = useRef(null)
   const cardRef = useRef(null)
@@ -52,7 +61,9 @@ export function DraftCard({
 
   const handleRequestEdit = () => {
     if (isLockedStatus) {
-      onRequestUnlockForEdit?.(draft)
+      if (canUnlock) {
+        onRequestUnlockForEdit?.(draft)
+      }
       return
     }
     if (!isEditing) {
@@ -131,7 +142,9 @@ export function DraftCard({
           readOnly={!isEditing || isLockedStatus}
           onClick={() => {
             if (isLockedStatus) {
-              onRequestUnlockForEdit?.(draft)
+              if (canUnlock) {
+                onRequestUnlockForEdit?.(draft)
+              }
             } else if (!isEditing) {
               setIsEditing(true)
             }
@@ -167,67 +180,93 @@ export function DraftCard({
 
       {/* Card Actions */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRequestEdit}
-            className={[
-              'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors',
-              isEditing && !isLockedStatus
-                ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
-            ].join(' ')}
-          >
-            {isEditing && !isLockedStatus ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                Done
-              </>
-            ) : (
-              <>
+        {isLockedStatus ? (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {draft.status === 'Published'
+                ? 'Published posts are locked.'
+                : isCreatorPendingLock
+                  ? 'Locked while awaiting Approver review.'
+                  : canUnlock
+                    ? 'Locked — unlock to return to Draft for editing.'
+                    : `Locked (${draft.status}) — only Approvers can unlock.`}
+            </span>
+            {canUnlock && (
+              <button
+                type="button"
+                onClick={handleRequestEdit}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
                 <Edit3 className="h-3.5 w-3.5" />
-                Edit
-              </>
+                Unlock & Edit
+              </button>
             )}
-          </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRequestEdit}
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors',
+                  isEditing
+                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
+                ].join(' ')}
+              >
+                {isEditing ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Done
+                  </>
+                ) : (
+                  <>
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Edit
+                  </>
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onRegenerate(draft)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Regenerate
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => onRegenerate(draft)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Regenerate
+              </button>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setIsEditing(false)
-              onSaveDraft(draft)
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save Draft
-          </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditing(false)
+                  onSaveDraft(draft)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save Draft
+              </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsEditing(false)
-              onSubmitApproval(draft)
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {draft.status === 'Changes Requested'
-              ? 'Resubmit for Approval'
-              : 'Submit for Approval'}
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditing(false)
+                  onSubmitApproval(draft)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {draft.status === 'Changes Requested'
+                  ? 'Resubmit for Approval'
+                  : 'Submit for Approval'}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </article>
   )

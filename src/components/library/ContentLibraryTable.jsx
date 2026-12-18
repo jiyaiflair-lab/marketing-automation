@@ -1,4 +1,4 @@
-import { CalendarPlus, Eye, FolderOpen, Pencil, Trash2 } from 'lucide-react'
+import { CalendarPlus, ExternalLink, Eye, FolderOpen, Loader2, Pencil, RotateCw, Trash2 } from 'lucide-react'
 import { formatDisplayDateTime } from '../../services/dateUtils'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
@@ -9,9 +9,12 @@ import { StatusBadge } from '../ui/StatusBadge'
 export function ContentLibraryTable({
   items,
   hasActiveFilters,
+  retryingId = null,
+  canManageLocked = true,
   onView,
   onEdit,
   onSchedule,
+  onRetryPublish,
   onDelete,
   onClearFilters,
   onCreateNew,
@@ -96,23 +99,62 @@ export function ContentLibraryTable({
                 </td>
                 <td className="px-5 py-3.5 whitespace-nowrap text-slate-500 dark:text-slate-400">
                   <div>{item.date}</div>
-                  {item.status === 'Scheduled' && item.scheduledAt && (
+                  {(item.status === 'Scheduled' || item.status === 'Failed') && item.scheduledAt && (
                     <div className="text-[11px] text-indigo-600 dark:text-indigo-400">
                       {formatDisplayDateTime(item.scheduledAt)}
                     </div>
                   )}
                 </td>
-                <td className="px-5 py-3.5 whitespace-nowrap">
-                  <StatusBadge status={item.status} />
+                <td className="px-5 py-3.5">
+                  <div className="flex flex-col items-start gap-1">
+                    <StatusBadge status={item.status} />
+                    {item.status === 'Failed' && item.publishError && (
+                      <p
+                        title={item.publishError}
+                        className="max-w-[240px] truncate text-[11px] font-medium text-rose-600 dark:text-rose-400"
+                      >
+                        {item.publishError}
+                      </p>
+                    )}
+                    {item.status === 'Published' && item.linkedinPostUrl && (
+                      <a
+                        href={item.linkedinPostUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        View on LinkedIn
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </td>
                 <td className="px-5 py-3.5 whitespace-nowrap text-right">
                   <div className="inline-flex items-center justify-end gap-1">
-                    {item.status === 'Approved' && onSchedule && (
+                    {item.platform === 'LinkedIn' &&
+                      item.status === 'Failed' &&
+                      onRetryPublish && (
+                        <button
+                          type="button"
+                          disabled={retryingId === item.content_id}
+                          onClick={() => onRetryPublish(item)}
+                          aria-label={`Retry publishing ${item.title}`}
+                          className="mr-1 inline-flex h-8 items-center gap-1 rounded-lg bg-sky-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-sky-500 disabled:opacity-60"
+                        >
+                          {retryingId === item.content_id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RotateCw className="h-3.5 w-3.5" />
+                          )}
+                          Retry
+                        </button>
+                      )}
+                    {(item.status === 'Approved' || item.status === 'Failed') && onSchedule && (
                       <button
                         type="button"
                         onClick={() => onSchedule(item)}
                         aria-label={`Schedule ${item.title}`}
-                        title="Schedule"
+                        title={item.status === 'Failed' ? 'Reschedule' : 'Schedule'}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-indigo-600 transition-colors hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/15"
                       >
                         <CalendarPlus className="h-4 w-4" />
@@ -127,24 +169,43 @@ export function ContentLibraryTable({
                     >
                       <Eye className="h-4 w-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(item)}
-                      aria-label={`Edit ${item.title}`}
-                      title="Edit in Workspace"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(item)}
-                      aria-label={`Delete ${item.title}`}
-                      title="Delete"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {item.status !== 'Published' &&
+                      (canManageLocked ||
+                        !['Pending Approval', 'Approved', 'Scheduled', 'Publishing'].includes(
+                          item.status
+                        )) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onEdit(item)}
+                            aria-label={`Edit ${item.title}`}
+                            title="Edit in Workspace"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(item)}
+                            aria-label={`Delete ${item.title}`}
+                            title="Delete"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </>
+                      )}
+                    {item.status === 'Published' && canManageLocked && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(item)}
+                        aria-label={`Delete ${item.title}`}
+                        title="Delete"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

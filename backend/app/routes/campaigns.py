@@ -4,15 +4,20 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Campaign, ContentItem
+from ..models import Campaign, ContentItem, User
 from ..schemas import CampaignDetailResponse, CampaignPayload, CampaignResponse
+from ..services.auth import get_current_user
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
 
 
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_200_OK)
-def save_or_submit_campaign(payload: CampaignPayload, db: Session = Depends(get_db)):
+def save_or_submit_campaign(
+    payload: CampaignPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """Creates or updates a campaign brief in PostgreSQL."""
     campaign_id = payload.campaign_id or f"cmp-{uuid.uuid4().hex[:8]}"
     existing = db.get(Campaign, campaign_id)
@@ -47,6 +52,8 @@ def save_or_submit_campaign(payload: CampaignPayload, db: Session = Depends(get_
             additional_instructions=payload.additionalInstructions.strip(),
             sheet_synced=bool(payload.sheetSynced),
             last_synced_at=synced_at,
+            created_by_id=current_user.user_id,
+            created_by_name=current_user.name,
         )
         db.add(record)
 
@@ -56,14 +63,21 @@ def save_or_submit_campaign(payload: CampaignPayload, db: Session = Depends(get_
 
 
 @router.get("", response_model=list[CampaignResponse])
-def list_campaigns(db: Session = Depends(get_db)):
+def list_campaigns(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     """Returns all saved campaigns ordered by most recently updated."""
     rows = db.query(Campaign).order_by(Campaign.updated_at.desc()).all()
     return [campaign_to_response(row) for row in rows]
 
 
 @router.get("/{campaign_id}", response_model=CampaignDetailResponse)
-def get_campaign_detail(campaign_id: str, db: Session = Depends(get_db)):
+def get_campaign_detail(
+    campaign_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     """Returns a campaign brief and all content items linked to it."""
     campaign = db.get(Campaign, campaign_id)
     if not campaign:

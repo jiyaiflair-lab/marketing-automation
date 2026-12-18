@@ -1,5 +1,22 @@
-from ..models import Campaign, ContentItem, GenerationRequest
-from ..schemas import CampaignResponse, ContentItemResponse, GenerationStatusResponse
+from ..models import Campaign, ContentItem, GenerationRequest, User
+from ..schemas import (
+    CampaignResponse,
+    ContentItemResponse,
+    GenerationStatusResponse,
+    UserResponse,
+)
+
+
+def user_to_response(model: User) -> UserResponse:
+    return UserResponse(
+        user_id=model.user_id,
+        name=model.name,
+        email=model.email,
+        role=model.role,  # type: ignore[arg-type]
+        jobTitle=model.job_title or "",
+        isActive=bool(model.is_active),
+        createdAt=model.created_at.isoformat() if model.created_at else "",
+    )
 
 
 def _parse_tones(raw: str | list[str] | None) -> list[str]:
@@ -24,6 +41,8 @@ def campaign_to_response(model: Campaign) -> CampaignResponse:
         additionalInstructions=model.additional_instructions,
         sheetSynced=bool(model.sheet_synced),
         lastSyncedAt=model.last_synced_at,
+        createdById=model.created_by_id,
+        createdByName=model.created_by_name,
         updatedAt=model.updated_at.isoformat() if model.updated_at else "",
     )
 
@@ -39,8 +58,13 @@ def content_to_response(model: ContentItem) -> ContentItemResponse:
         date=model.date,
         submittedAt=model.submitted_at,
         scheduledAt=model.scheduled_at,
+        scheduledTimeZone=model.scheduled_timezone or "UTC",
         googleEventId=model.google_event_id,
         googleCalendarId=model.google_calendar_id,
+        linkedinPostId=model.linkedin_post_id,
+        linkedinPostUrl=model.linkedin_post_url,
+        publishedAt=model.published_at,
+        publishError=model.publish_error,
         status=model.status,
         text=model.text,
         generatedText=model.generated_text,
@@ -48,6 +72,8 @@ def content_to_response(model: ContentItem) -> ContentItemResponse:
         isEdited=bool(model.is_edited),
         reviewerComments=list(model.reviewer_comments or []),
         activityHistory=list(model.activity_history or []),
+        createdById=model.created_by_id,
+        createdByName=model.created_by_name,
         updatedAt=model.updated_at.isoformat() if model.updated_at else "",
     )
 

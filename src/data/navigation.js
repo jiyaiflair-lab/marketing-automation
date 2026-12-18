@@ -4,6 +4,7 @@ import {
   FolderKanban,
   CheckCircle2,
   CalendarDays,
+  History,
   Settings,
 } from 'lucide-react'
 
@@ -32,6 +33,11 @@ export const NAV_ITEMS = [
     label: 'Content Calendar',
     path: '/calendar',
     icon: CalendarDays,
+  },
+  {
+    label: 'Audit Log',
+    path: '/audit-log',
+    icon: History,
   },
   {
     label: 'Settings',

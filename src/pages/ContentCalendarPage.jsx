@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CalendarEntryModal } from '../components/calendar/CalendarEntryModal'
 import { CalendarGrid } from '../components/calendar/CalendarGrid'
@@ -6,16 +6,21 @@ import { CalendarToolbar } from '../components/calendar/CalendarToolbar'
 import { GoogleEventModal } from '../components/calendar/GoogleEventModal'
 import { UpcomingScheduleList } from '../components/calendar/UpcomingScheduleList'
 import { ScheduleModal } from '../components/ui/ScheduleModal'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useContentStore } from '../hooks/useContentStore'
 import { useSettingsStore } from '../hooks/useSettingsStore'
 import {
   cancelScheduleOnBackend,
   disconnectGoogleCalendar,
+  disconnectLinkedIn,
   fetchGoogleCalendarEvents,
   fetchGoogleCalendars,
   fetchGoogleCalendarStatus,
+  fetchLinkedInStatus,
   getGoogleCalendarAuthUrl,
+  getLinkedInAuthUrl,
+  publishContentToLinkedIn,
   scheduleContentOnBackend,
   selectGoogleCalendar,
   syncScheduledPostsToGoogle,
@@ -69,6 +74,7 @@ function getVisibleIsoRange(anchorDate, viewMode) {
  */
 export function ContentCalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { isApprover, user } = useAuth()
   const { showToast } = useToast()
   const { contents } = useContentStore()
   const { settings } = useSettingsStore()
@@ -84,6 +90,10 @@ export function ContentCalendarPage() {
   const [googleEvents, setGoogleEvents] = useState([])
   const [gcalLoading, setGcalLoading] = useState(false)
   const [selectedGoogleEvent, setSelectedGoogleEvent] = useState(null)
+  const [linkedinStatus, setLinkedinStatus] = useState(null)
+  const [linkedinLoading, setLinkedinLoading] = useState(false)
+  const [retryingId, setRetryingId] = useState(null)
+  const prevStatusesRef = useRef(new Map())
 
   const loadGoogleEvents = useCallback(
     async (statusObj) => {
@@ -120,23 +130,28 @@ export function ContentCalendarPage() {
       const statusData = await fetchGoogleCalendarStatus()
       setGcalStatus(statusData)
       if (statusData.connected) {
-        const tz = settings.workspace?.timeZone || 'UTC'
-        const syncRes = await syncScheduledPostsToGoogle(tz).catch(() => ({ syncedCount: 0 }))
-        if (syncRes?.syncedCount > 0) {
-          await hydrateStoreFromBackend()
-          showToast({
-            title: 'Synced scheduled posts',
-            description: `Pushed ${syncRes.syncedCount} scheduled ${
-              syncRes.syncedCount === 1 ? 'post' : 'posts'
-            } to Google Calendar.`,
-            type: 'success',
-          })
+        if (isApprover) {
+          const tz = settings.workspace?.timeZone || 'UTC'
+          const syncRes = await syncScheduledPostsToGoogle(tz).catch(() => ({ syncedCount: 0 }))
+          if (syncRes?.syncedCount > 0) {
+            await hydrateStoreFromBackend()
+            showToast({
+              title: 'Synced scheduled posts',
+              description: `Pushed ${syncRes.syncedCount} scheduled ${
+                syncRes.syncedCount === 1 ? 'post' : 'posts'
+              } to Google Calendar.`,
+              type: 'success',
+            })
+          }
+          const [cals] = await Promise.all([
+            fetchGoogleCalendars().catch(() => []),
+            loadGoogleEvents(statusData),
+          ])
+          setGcalCalendars(Array.isArray(cals) ? cals : [])
+        } else {
+          await loadGoogleEvents(statusData)
+          setGcalCalendars([])
         }
-        const [cals] = await Promise.all([
-          fetchGoogleCalendars().catch(() => []),
-          loadGoogleEvents(statusData),
-        ])
-        setGcalCalendars(Array.isArray(cals) ? cals : [])
       } else {
         setGcalCalendars([])
         setGoogleEvents([])
@@ -144,12 +159,24 @@ export function ContentCalendarPage() {
     } catch {
       // Backend offline or unconfigured
     }
-  }, [loadGoogleEvents, settings.workspace?.timeZone, showToast])
+  }, [loadGoogleEvents, isApprover, settings.workspace?.timeZone, showToast])
+
+  const loadLinkedInConnection = useCallback(async () => {
+    try {
+      const data = await fetchLinkedInStatus()
+      setLinkedinStatus(data)
+      window.dispatchEvent(new Event('marketflow:linkedin-updated'))
+    } catch {
+      // Backend offline or unconfigured
+    }
+  }, [])
 
   // Handle OAuth callback query flags
   useEffect(() => {
     const gcalFlag = searchParams.get('gcal')
     const gcalError = searchParams.get('gcal_error')
+    const liFlag = searchParams.get('linkedin')
+    const liError = searchParams.get('linkedin_error')
     if (gcalFlag === 'connected') {
       showToast({
         title: 'Google Calendar connected',
@@ -164,11 +191,27 @@ export function ContentCalendarPage() {
         type: 'error',
       })
       setSearchParams({}, { replace: true })
+    } else if (liFlag === 'connected') {
+      showToast({
+        title: 'LinkedIn connected',
+        description: 'Scheduled LinkedIn posts will now publish automatically.',
+        type: 'success',
+      })
+      setSearchParams({}, { replace: true })
+      loadLinkedInConnection()
+    } else if (liError) {
+      showToast({
+        title: 'LinkedIn connection failed',
+        description: liError,
+        type: 'error',
+      })
+      setSearchParams({}, { replace: true })
     }
-  }, [searchParams, setSearchParams, showToast])
+  }, [searchParams, setSearchParams, showToast, loadLinkedInConnection])
 
   useEffect(() => {
     loadGoogleConnection()
+    loadLinkedInConnection()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -185,9 +228,16 @@ export function ContentCalendarPage() {
     [contents]
   )
 
-  const scheduledEntries = useMemo(() => {
+  const calendarEntries = useMemo(() => {
     return contents
-      .filter((item) => item.status === 'Scheduled' && item.scheduledAt)
+      .filter(
+        (item) =>
+          (item.status === 'Scheduled' ||
+            item.status === 'Published' ||
+            item.status === 'Failed' ||
+            item.status === 'Publishing') &&
+          item.scheduledAt
+      )
       .map((item) => {
         const slot = parseScheduledSlot(item.scheduledAt)
         return slot ? { ...item, ...slot } : null
@@ -196,20 +246,72 @@ export function ContentCalendarPage() {
       .sort((a, b) => a.timestamp - b.timestamp)
   }, [contents])
 
+  const upcomingEntries = useMemo(
+    () => calendarEntries.filter((item) => item.status === 'Scheduled' || item.status === 'Failed'),
+    [calendarEntries]
+  )
+
+  const hasScheduledLinkedIn = useMemo(
+    () =>
+      contents.some(
+        (item) =>
+          item.platform === 'LinkedIn' &&
+          (item.status === 'Scheduled' || item.status === 'Publishing')
+      ),
+    [contents]
+  )
+
+  // Track status transitions from Scheduled -> Published/Failed to show live toast notifications
+  useEffect(() => {
+    const prevMap = prevStatusesRef.current
+    if (prevMap.size > 0) {
+      contents.forEach((item) => {
+        const prevStatus = prevMap.get(item.content_id)
+        if (prevStatus === 'Scheduled' || prevStatus === 'Publishing') {
+          if (item.status === 'Published' && settings.notifications?.published !== false) {
+            showToast({
+              title: 'LinkedIn post published',
+              description: `"${item.title}" is now live on LinkedIn.`,
+              type: 'success',
+            })
+          } else if (item.status === 'Failed' && settings.notifications?.failed !== false) {
+            showToast({
+              title: 'LinkedIn publish failed',
+              description: item.publishError || `"${item.title}" could not be published.`,
+              type: 'error',
+            })
+          }
+        }
+      })
+    }
+    const nextMap = new Map()
+    contents.forEach((item) => nextMap.set(item.content_id, item.status))
+    prevStatusesRef.current = nextMap
+  }, [contents, settings.notifications, showToast])
+
+  // Poll backend periodically while scheduled LinkedIn posts are awaiting publish
+  useEffect(() => {
+    if (!hasScheduledLinkedIn) return undefined
+    const timer = window.setInterval(() => {
+      hydrateStoreFromBackend().catch(() => {})
+    }, 15000)
+    return () => window.clearInterval(timer)
+  }, [hasScheduledLinkedIn])
+
   const scheduledContentIdSet = useMemo(
-    () => new Set(scheduledEntries.map((item) => item.content_id)),
-    [scheduledEntries]
+    () => new Set(calendarEntries.map((item) => item.content_id)),
+    [calendarEntries]
   )
 
   const entriesByDate = useMemo(() => {
     const map = new Map()
-    scheduledEntries.forEach((entry) => {
+    calendarEntries.forEach((entry) => {
       const list = map.get(entry.dateKey) || []
       list.push(entry)
       map.set(entry.dateKey, list)
     })
     return map
-  }, [scheduledEntries])
+  }, [calendarEntries])
 
   const googleEventsByDate = useMemo(() => {
     const map = new Map()
@@ -230,8 +332,8 @@ export function ContentCalendarPage() {
   }, [googleEvents, scheduledContentIdSet])
 
   const selectedEntry = useMemo(
-    () => scheduledEntries.find((item) => item.content_id === selectedEntryId) || null,
-    [scheduledEntries, selectedEntryId]
+    () => calendarEntries.find((item) => item.content_id === selectedEntryId) || null,
+    [calendarEntries, selectedEntryId]
   )
 
   const handlePrev = () => {
@@ -318,7 +420,7 @@ export function ContentCalendarPage() {
     }
   }
 
-  const actorName = settings.profile?.name?.trim() || 'Maya Lin'
+  const actorName = user?.name?.trim() || settings.profile?.name?.trim() || 'Approver'
   const timeZone = settings.workspace?.timeZone || 'UTC'
 
   const handleScheduleNew = async (contentId, scheduledAt) => {
@@ -378,6 +480,76 @@ export function ContentCalendarPage() {
     }
   }
 
+  const handleConnectLinkedIn = async () => {
+    setLinkedinLoading(true)
+    try {
+      const redirectUrl = `${window.location.origin}/calendar`
+      const { authUrl } = await getLinkedInAuthUrl(redirectUrl)
+      if (!authUrl) {
+        throw new Error('Backend did not return a LinkedIn authorization URL.')
+      }
+      window.location.assign(authUrl)
+    } catch (error) {
+      setLinkedinLoading(false)
+      showToast({
+        title: 'Cannot start LinkedIn sign-in',
+        description: error?.message || 'Check your LinkedIn credentials in backend/.env.',
+        type: 'error',
+      })
+    }
+  }
+
+  const handleDisconnectLinkedIn = async () => {
+    setLinkedinLoading(true)
+    try {
+      const nextStatus = await disconnectLinkedIn()
+      setLinkedinStatus(nextStatus)
+      window.dispatchEvent(new Event('marketflow:linkedin-updated'))
+      showToast({
+        title: 'LinkedIn disconnected',
+        description: 'Scheduled LinkedIn posts remain saved, but will not auto-publish until reconnected.',
+        type: 'info',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Disconnect failed',
+        description: error?.message || 'Unable to disconnect LinkedIn.',
+        type: 'error',
+      })
+    } finally {
+      setLinkedinLoading(false)
+    }
+  }
+
+  const handlePublishLinkedIn = async (contentId) => {
+    setRetryingId(contentId)
+    try {
+      const updated = await publishContentToLinkedIn(contentId, actorName)
+      upsertContent(updated, { syncBackend: false })
+      if (updated.status === 'Published') {
+        showToast({
+          title: 'Published to LinkedIn',
+          description: `"${updated.title}" is now live on your LinkedIn profile.`,
+          type: 'success',
+        })
+      } else {
+        showToast({
+          title: 'LinkedIn publish failed',
+          description: updated.publishError || 'Unable to publish to LinkedIn.',
+          type: 'error',
+        })
+      }
+    } catch (error) {
+      showToast({
+        title: 'LinkedIn publish failed',
+        description: error?.message || 'Unable to publish to LinkedIn.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
   const handleCancelSchedule = async (contentId) => {
     try {
       const updated = await cancelScheduleOnBackend(contentId, actorName)
@@ -406,9 +578,12 @@ export function ContentCalendarPage() {
         rangeLabel={getRangeLabel(anchorDate, viewMode)}
         viewMode={viewMode}
         approvedCount={approvedItems.length}
+        canManage={isApprover}
         gcalStatus={gcalStatus}
         gcalCalendars={gcalCalendars}
         gcalLoading={gcalLoading}
+        linkedinStatus={linkedinStatus}
+        linkedinLoading={linkedinLoading}
         onPrev={handlePrev}
         onNext={handleNext}
         onToday={handleToday}
@@ -421,17 +596,24 @@ export function ContentCalendarPage() {
         onDisconnectGoogle={handleDisconnectGoogle}
         onSelectGoogleCalendar={handleSelectGoogleCalendar}
         onRefreshGoogleEvents={async () => {
-          const syncRes = await syncScheduledPostsToGoogle(timeZone).catch(() => ({ syncedCount: 0 }))
-          if (syncRes?.syncedCount > 0) {
-            await hydrateStoreFromBackend()
+          if (isApprover) {
+            const syncRes = await syncScheduledPostsToGoogle(timeZone).catch(() => ({
+              syncedCount: 0,
+            }))
+            if (syncRes?.syncedCount > 0) {
+              await hydrateStoreFromBackend()
+            }
           }
           await loadGoogleEvents(gcalStatus)
         }}
+        onConnectLinkedIn={handleConnectLinkedIn}
+        onDisconnectLinkedIn={handleDisconnectLinkedIn}
       />
 
       <CalendarGrid
         anchorDate={anchorDate}
         viewMode={viewMode}
+        canManage={isApprover}
         entriesByDate={entriesByDate}
         googleEventsByDate={googleEventsByDate}
         onSelectEntry={(entry) => setSelectedEntryId(entry.content_id)}
@@ -443,26 +625,39 @@ export function ContentCalendarPage() {
       />
 
       <UpcomingScheduleList
-        items={scheduledEntries}
+        items={upcomingEntries}
+        retryingId={retryingId}
+        canManage={isApprover}
         onSelectEntry={(entry) => setSelectedEntryId(entry.content_id)}
+        onRetryPublish={handlePublishLinkedIn}
       />
 
-      <ScheduleModal
-        isOpen={scheduleModalOpen}
-        approvedItems={approvedItems}
-        initialDateKey={scheduleInitialDateKey}
-        onSchedule={handleScheduleNew}
-        onClose={() => {
-          setScheduleModalOpen(false)
-          setScheduleInitialDateKey('')
-        }}
-      />
+      {isApprover && (
+        <ScheduleModal
+          isOpen={scheduleModalOpen}
+          approvedItems={approvedItems}
+          initialDateKey={scheduleInitialDateKey}
+          timeZone={timeZone}
+          linkedinStatus={linkedinStatus}
+          onConnectLinkedIn={handleConnectLinkedIn}
+          onSchedule={handleScheduleNew}
+          onClose={() => {
+            setScheduleModalOpen(false)
+            setScheduleInitialDateKey('')
+          }}
+        />
+      )}
 
       <CalendarEntryModal
         entry={selectedEntry}
+        timeZone={timeZone}
+        canManage={isApprover}
+        linkedinStatus={linkedinStatus}
         onClose={() => setSelectedEntryId(null)}
         onReschedule={handleReschedule}
         onCancelSchedule={handleCancelSchedule}
+        onPublishLinkedIn={handlePublishLinkedIn}
+        onConnectLinkedIn={handleConnectLinkedIn}
       />
 
       <GoogleEventModal

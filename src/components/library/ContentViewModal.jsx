@@ -1,12 +1,21 @@
-import { Calendar, Edit3, X } from 'lucide-react'
+import { AlertTriangle, Calendar, CheckCircle2, Edit3, ExternalLink, Loader2, RotateCw, X } from 'lucide-react'
 import { formatToneDisplay } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
+import { PostAuditTrail } from '../ui/PostAuditTrail'
 import { StatusBadge } from '../ui/StatusBadge'
 
 /**
  * Modal for viewing full content details and linked campaign brief metadata.
  */
-export function ContentViewModal({ content, campaign, onClose, onEdit }) {
+export function ContentViewModal({
+  content,
+  campaign,
+  retrying = false,
+  canManageLocked = true,
+  onClose,
+  onEdit,
+  onRetryPublish,
+}) {
   if (!content) return null
 
   return (
@@ -89,6 +98,41 @@ export function ContentViewModal({ content, campaign, onClose, onEdit }) {
               {content.text}
             </div>
           </div>
+
+          {content.platform === 'LinkedIn' && content.status === 'Published' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span className="font-medium">
+                  Published on LinkedIn
+                  {content.publishedAt ? ` (${new Date(content.publishedAt).toLocaleString()})` : ''}
+                </span>
+              </div>
+              {content.linkedinPostUrl && (
+                <a
+                  href={content.linkedinPostUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500"
+                >
+                  View on LinkedIn
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+          )}
+
+          {content.platform === 'LinkedIn' && content.status === 'Failed' && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-semibold">LinkedIn publish failed</p>
+                <p className="mt-0.5">{content.publishError || 'Please check your LinkedIn connection and retry.'}</p>
+              </div>
+            </div>
+          )}
+
+          <PostAuditTrail activityHistory={content.activityHistory} />
         </div>
 
         {/* Footer */}
@@ -100,14 +144,35 @@ export function ContentViewModal({ content, campaign, onClose, onEdit }) {
           >
             Close
           </button>
-          <button
-            type="button"
-            onClick={() => onEdit(content)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500"
-          >
-            <Edit3 className="h-4 w-4" />
-            Edit in Workspace
-          </button>
+          {content.platform === 'LinkedIn' && content.status === 'Failed' && onRetryPublish && (
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={() => onRetryPublish(content)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-sky-500 disabled:opacity-60"
+            >
+              {retrying ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCw className="h-4 w-4" />
+              )}
+              {retrying ? 'Retrying...' : 'Retry Publish'}
+            </button>
+          )}
+          {content.status !== 'Published' &&
+            (canManageLocked ||
+              !['Pending Approval', 'Approved', 'Scheduled', 'Publishing'].includes(
+                content.status
+              )) && (
+              <button
+                type="button"
+                onClick={() => onEdit(content)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500"
+              >
+                <Edit3 className="h-4 w-4" />
+                Edit in Workspace
+              </button>
+            )}
         </div>
       </div>
     </div>

@@ -1,16 +1,17 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Campaign, ContentItem
+from ..models import Campaign, ContentItem, User
 from ..schemas import (
     ApprovalQueueResponse,
     ApprovalReviewRequest,
     ApprovalSummaryCounts,
     ContentItemResponse,
 )
+from ..services.auth import get_current_user, require_approver
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -34,6 +35,7 @@ def list_approval_queue(
     platform: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
     """Returns real approval queue items, summary counts, and linked campaign briefs from PostgreSQL."""
     all_queue_items = (
@@ -88,6 +90,7 @@ def review_approval_item(
     content_id: str,
     payload: ApprovalReviewRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
 ):
     """Persists copy edits, Approve, Reject, or Request Changes decisions in PostgreSQL."""
     item = db.get(ContentItem, content_id)
@@ -115,8 +118,9 @@ def review_approval_item(
             detail="A comment is required when requesting changes.",
         )
 
-    actor = (payload.actor or "").strip() or "Alex Rivera"
+    actor = current_user.name or (payload.actor or "").strip() or "Approver"
     now_str = _now_display_datetime()
+    now_iso = datetime.now(timezone.utc).isoformat()
     next_history = list(item.activity_history or [])
     next_comments = list(item.reviewer_comments or [])
 
@@ -130,6 +134,7 @@ def review_approval_item(
                 "action": "Edited copy during review",
                 "note": "",
                 "createdAt": now_str,
+                "timestamp": now_iso,
             }
         )
 
@@ -152,6 +157,7 @@ def review_approval_item(
                 "action": "Approved",
                 "note": comment_text,
                 "createdAt": now_str,
+                "timestamp": now_iso,
             }
         )
     elif payload.decision == "reject":
@@ -172,6 +178,7 @@ def review_approval_item(
                 "action": "Rejected",
                 "note": comment_text,
                 "createdAt": now_str,
+                "timestamp": now_iso,
             }
         )
     elif payload.decision == "request_changes":
@@ -192,6 +199,7 @@ def review_approval_item(
                 "action": "Requested changes",
                 "note": comment_text,
                 "createdAt": now_str,
+                "timestamp": now_iso,
             }
         )
 

@@ -14,6 +14,22 @@ def utc_now() -> datetime:
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="creator")
+    job_title: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class Campaign(Base):
     __tablename__ = "campaigns"
 
@@ -29,6 +45,8 @@ class Campaign(Base):
     additional_instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
     sheet_synced: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_synced_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -81,8 +99,13 @@ class ContentItem(Base):
     date: Mapped[str] = mapped_column(String(64), nullable=False)
     submitted_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     scheduled_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    scheduled_timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
     google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     google_calendar_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    linkedin_post_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    linkedin_post_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    published_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    publish_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="Draft")
     text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     generated_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -90,6 +113,8 @@ class ContentItem(Base):
     is_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     reviewer_comments: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
     activity_history: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    created_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -118,9 +143,30 @@ class GoogleCalendarConnection(Base):
     )
 
 
+class LinkedInConnection(Base):
+    __tablename__ = "linkedin_connections"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    member_id: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    member_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    member_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    profile_picture: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    access_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scope: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class OAuthState(Base):
     __tablename__ = "oauth_states"
 
     state: Mapped[str] = mapped_column(String(128), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="google")
     frontend_redirect: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

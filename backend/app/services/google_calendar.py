@@ -58,7 +58,7 @@ def build_auth_url(db: Session, frontend_redirect: str | None = None) -> str:
 
     state = secrets.token_urlsafe(24)
     redirect_target = (frontend_redirect or "").strip() or f"{config.FRONTEND_APP_URL}/calendar"
-    db.add(OAuthState(state=state, frontend_redirect=redirect_target))
+    db.add(OAuthState(state=state, provider="google", frontend_redirect=redirect_target))
     db.commit()
 
     params = {
@@ -81,7 +81,7 @@ def exchange_code_and_save_connection(
         raise GoogleNotConfiguredError("Google Calendar OAuth is not configured.")
 
     oauth_state = db.get(OAuthState, state)
-    if not oauth_state:
+    if not oauth_state or (oauth_state.provider and oauth_state.provider != "google"):
         raise ValueError("Invalid or expired OAuth state. Please try connecting again.")
 
     redirect_target = oauth_state.frontend_redirect or f"{config.FRONTEND_APP_URL}/calendar"

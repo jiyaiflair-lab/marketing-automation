@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..database import get_db
+from ..models import User
 from ..schemas import (
     GoogleCalendarAuthUrlResponse,
     GoogleCalendarEventItem,
@@ -12,6 +13,7 @@ from ..schemas import (
     GoogleCalendarSelectRequest,
     GoogleCalendarStatusResponse,
 )
+from ..services.auth import get_current_user, require_approver
 from ..services.google_calendar import (
     GoogleNotConfiguredError,
     GoogleTokenRevokedError,
@@ -30,7 +32,10 @@ router = APIRouter(prefix="/api/google-calendar", tags=["google-calendar"])
 
 
 @router.get("/status", response_model=GoogleCalendarStatusResponse)
-def google_calendar_status(db: Session = Depends(get_db)):
+def google_calendar_status(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     configured = is_google_oauth_configured()
     conn = get_connection(db)
     if not conn:
@@ -60,6 +65,7 @@ def google_calendar_status(db: Session = Depends(get_db)):
 def google_calendar_auth_url(
     redirect: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    _: User = Depends(require_approver),
 ):
     try:
         url = build_auth_url(db, frontend_redirect=redirect)
@@ -97,7 +103,10 @@ def google_calendar_callback(
 
 
 @router.get("/calendars", response_model=list[GoogleCalendarListItem])
-def get_google_calendars(db: Session = Depends(get_db)):
+def get_google_calendars(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_approver),
+):
     try:
         return list_user_calendars(db)
     except GoogleTokenRevokedError as exc:
@@ -108,6 +117,7 @@ def get_google_calendars(db: Session = Depends(get_db)):
 def select_google_calendar(
     payload: GoogleCalendarSelectRequest,
     db: Session = Depends(get_db),
+    _: User = Depends(require_approver),
 ):
     conn = get_connection(db)
     if not conn:
@@ -137,7 +147,10 @@ def select_google_calendar(
 
 
 @router.post("/disconnect", response_model=GoogleCalendarStatusResponse)
-def disconnect_calendar(db: Session = Depends(get_db)):
+def disconnect_calendar(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_approver),
+):
     disconnect_google_calendar(db)
     return GoogleCalendarStatusResponse(
         configured=is_google_oauth_configured(),
@@ -150,6 +163,7 @@ def get_google_calendar_events(
     start: str = Query(..., description="ISO8601 range start"),
     end: str = Query(..., description="ISO8601 range end"),
     db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
     try:
         return list_events_in_range(db, time_min=start, time_max=end)
@@ -161,6 +175,7 @@ def get_google_calendar_events(
 def sync_scheduled_posts_endpoint(
     timeZone: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    _: User = Depends(require_approver),
 ):
     """Pushes any unsynced Scheduled MarketFlow posts into the connected Google Calendar."""
     try:

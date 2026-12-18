@@ -1,38 +1,118 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, CalendarX2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  CalendarClock,
+  CalendarX2,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Send,
+  X,
+} from 'lucide-react'
 import {
   formatDisplayDateTime,
   isFutureDateTime,
-  toDateTimeLocalValue,
+  toLocalDateKey,
 } from '../../services/dateUtils'
 import { PlatformBadge } from '../ui/PlatformBadge'
+import { PostAuditTrail } from '../ui/PostAuditTrail'
 import { StatusBadge } from '../ui/StatusBadge'
+
+function splitDateTimeParts(value) {
+  const raw = String(value || '')
+  const [datePart = '', timeRaw = ''] = raw.split('T')
+  return {
+    datePart: datePart.slice(0, 10),
+    timePart: timeRaw.slice(0, 5),
+  }
+}
 
 /**
  * Modal for viewing a scheduled calendar entry, rescheduling it, or cancelling its schedule.
  */
-export function CalendarEntryModal({ entry, onClose, onReschedule, onCancelSchedule }) {
-  const [nextDateTime, setNextDateTime] = useState('')
+export function CalendarEntryModal({
+  entry,
+  timeZone,
+  canManage = true,
+  linkedinStatus,
+  onClose,
+  onReschedule,
+  onCancelSchedule,
+  onPublishLinkedIn,
+  onConnectLinkedIn,
+}) {
+  const [datePart, setDatePart] = useState('')
+  const [timePart, setTimePart] = useState('')
   const [error, setError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [isPublishing, setIsPublishing] = useState(false)
+
+  const entryId = entry?.content_id || null
+  const entryScheduledAt = entry?.scheduledAt || ''
 
   useEffect(() => {
-    if (!entry) return
-    setNextDateTime(entry.scheduledAt || '')
+    if (!entryId) return
+    const parts = splitDateTimeParts(entryScheduledAt)
+    setDatePart(parts.datePart)
+    setTimePart(parts.timePart || '10:00')
     setError('')
-  }, [entry])
+    setIsSubmitting(false)
+    setIsCancelling(false)
+    setIsPublishing(false)
+  }, [entryId, entryScheduledAt])
 
   if (!entry) return null
 
-  const minDateTime = toDateTimeLocalValue(new Date())
+  const minDate = toLocalDateKey(new Date())
+  const busy = isSubmitting || isCancelling || isPublishing
+  const isLinkedIn = entry.platform === 'LinkedIn'
+  const isPublished = entry.status === 'Published'
+  const isFailed = entry.status === 'Failed'
 
-  const handleRescheduleSubmit = (e) => {
+  const handleRescheduleSubmit = async (e) => {
     e.preventDefault()
+    if (!datePart || !timePart) {
+      setError('Please select both a date and time.')
+      return
+    }
+    const nextDateTime = `${datePart}T${timePart}`
     if (!isFutureDateTime(nextDateTime)) {
       setError('Please select a valid future date and time.')
       return
     }
+    if (nextDateTime === entryScheduledAt.slice(0, 16)) {
+      setError('Please choose a different date or time to reschedule.')
+      return
+    }
     setError('')
-    onReschedule(entry.content_id, nextDateTime)
+    setIsSubmitting(true)
+    try {
+      await onReschedule(entry.content_id, nextDateTime)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleCancelClick = async () => {
+    setError('')
+    setIsCancelling(true)
+    try {
+      await onCancelSchedule(entry.content_id)
+    } finally {
+      setIsCancelling(false)
+    }
+  }
+
+  const handlePublishClick = async () => {
+    if (!onPublishLinkedIn) return
+    setError('')
+    setIsPublishing(true)
+    try {
+      await onPublishLinkedIn(entry.content_id)
+    } finally {
+      setIsPublishing(false)
+    }
   }
 
   return (
@@ -62,8 +142,10 @@ export function CalendarEntryModal({ entry, onClose, onReschedule, onCancelSched
               {entry.title}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Campaign: {entry.campaignName} · Currently scheduled for{' '}
-              {formatDisplayDateTime(entry.scheduledAt)}
+              Campaign: {entry.campaignName} ·{' '}
+              {isPublished
+                ? `Published${entry.scheduledAt ? ` (slot: ${formatDisplayDateTime(entry.scheduledAt)})` : ''}`
+                : `Scheduled for ${formatDisplayDateTime(entry.scheduledAt)}`}
             </p>
           </div>
           <button
@@ -87,54 +169,187 @@ export function CalendarEntryModal({ entry, onClose, onReschedule, onCancelSched
             </div>
           </div>
 
-          <form onSubmit={handleRescheduleSubmit} className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <label
-              htmlFor="reschedule-datetime-input"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Reschedule Date & Time
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                id="reschedule-datetime-input"
-                type="datetime-local"
-                min={minDateTime}
-                value={nextDateTime}
-                onChange={(e) => {
-                  setNextDateTime(e.target.value)
-                  setError('')
-                }}
-                className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:from-indigo-500 hover:to-violet-500"
-              >
-                <CalendarClock className="h-4 w-4" />
-                Reschedule
-              </button>
+          {isLinkedIn && isPublished && (
+            <div className="flex flex-col gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-semibold">Published to LinkedIn</p>
+                  {entry.publishedAt && (
+                    <p className="mt-0.5 opacity-85">
+                      {new Date(entry.publishedAt).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {entry.linkedinPostUrl && (
+                <a
+                  href={entry.linkedinPostUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500"
+                >
+                  View on LinkedIn
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
             </div>
-            {error && (
-              <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>
-            )}
-          </form>
+          )}
+
+          {isLinkedIn && isFailed && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/90 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-semibold">Auto-publish failed</p>
+                  <p className="mt-0.5 leading-relaxed">
+                    {entry.publishError || 'LinkedIn publishing failed. Please check your connection and retry.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isLinkedIn && entry.status === 'Scheduled' && !linkedinStatus?.connected && (
+            <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {linkedinStatus?.needsReconnect
+                    ? 'LinkedIn permission expired. Reconnect to enable automatic publishing.'
+                    : 'LinkedIn is not connected yet. Connect your profile so this post auto-publishes on schedule.'}
+                </span>
+              </div>
+              {canManage && onConnectLinkedIn && (
+                <button
+                  type="button"
+                  onClick={onConnectLinkedIn}
+                  className="shrink-0 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+                >
+                  {linkedinStatus?.needsReconnect ? 'Reconnect' : 'Connect LinkedIn'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isPublished && canManage && (
+            <form
+              onSubmit={handleRescheduleSubmit}
+              noValidate
+              className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="reschedule-date-input"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Reschedule Date & Time
+                </label>
+                {timeZone && (
+                  <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                    Timezone: {timeZone}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="reschedule-date-input"
+                  type="date"
+                  min={minDate}
+                  value={datePart}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setDatePart(e.target.value)
+                    setError('')
+                  }}
+                  aria-label="Reschedule date"
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                />
+                <input
+                  id="reschedule-time-input"
+                  type="time"
+                  value={timePart}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setTimePart(e.target.value)
+                    setError('')
+                  }}
+                  aria-label="Reschedule time"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:opacity-60 sm:w-36 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CalendarClock className="h-4 w-4" />
+                  )}
+                  {isSubmitting ? 'Rescheduling...' : 'Reschedule'}
+                </button>
+              </div>
+              {error && (
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>
+              )}
+            </form>
+          )}
+
+          <PostAuditTrail activityHistory={entry.activityHistory} />
         </div>
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => onCancelSchedule(entry.content_id)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
-          >
-            <CalendarX2 className="h-4 w-4" />
-            Cancel Schedule
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!canManage && !isPublished && (
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Approver permission required to reschedule or publish.
+              </span>
+            )}
+
+            {canManage && !isPublished && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCancelClick}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
+              >
+                {isCancelling ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CalendarX2 className="h-4 w-4" />
+                )}
+                {isCancelling ? 'Cancelling...' : 'Cancel Schedule'}
+              </button>
+            )}
+
+            {canManage && isLinkedIn && !isPublished && onPublishLinkedIn && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handlePublishClick}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isPublishing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {isPublishing
+                  ? 'Publishing...'
+                  : isFailed
+                    ? 'Retry Publish'
+                    : 'Publish to LinkedIn Now'}
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             Close
           </button>

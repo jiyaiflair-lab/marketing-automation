@@ -11,12 +11,14 @@ from app import config
 from app.database import SessionLocal, init_db
 from app.main import app
 from app.models import Campaign, ContentItem, GoogleCalendarConnection, OAuthState
+from tests.auth_helpers import get_or_create_user_headers
 
 
 @pytest.fixture()
 def client():
     init_db()
-    with TestClient(app) as test_client:
+    headers = get_or_create_user_headers()
+    with TestClient(app, headers=headers) as test_client:
         yield test_client
 
 

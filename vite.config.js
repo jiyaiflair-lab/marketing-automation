@@ -3,11 +3,27 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 const proxyConfig = {
+  '/api/auth': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
+  '/api/users': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
   '/api/approvals': {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,
   },
+  '/api/audit-log': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
   '/api/google-calendar': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
+  '/api/linkedin': {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,
   },

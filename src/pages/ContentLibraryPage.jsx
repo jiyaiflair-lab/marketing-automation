@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { ContentFilterBar } from '../components/library/ContentFilterBar'
@@ -6,10 +6,14 @@ import { ContentLibraryTable } from '../components/library/ContentLibraryTable'
 import { ContentViewModal } from '../components/library/ContentViewModal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { ScheduleModal } from '../components/ui/ScheduleModal'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useContentStore } from '../hooks/useContentStore'
 import { useSettingsStore } from '../hooks/useSettingsStore'
 import {
+  fetchLinkedInStatus,
+  getLinkedInAuthUrl,
+  publishContentToLinkedIn,
   revertContentToDraftOnBackend,
   scheduleContentOnBackend,
 } from '../services/apiClient'
@@ -26,6 +30,7 @@ import { formatDisplayDateTime } from '../services/dateUtils'
  */
 export function ContentLibraryPage() {
   const navigate = useNavigate()
+  const { isApprover, user } = useAuth()
   const { showToast } = useToast()
   const { contents } = useContentStore()
   const { settings } = useSettingsStore()
@@ -37,6 +42,14 @@ export function ContentLibraryPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [editWarningTarget, setEditWarningTarget] = useState(null)
   const [scheduleTarget, setScheduleTarget] = useState(null)
+  const [linkedinStatus, setLinkedinStatus] = useState(null)
+  const [retryingId, setRetryingId] = useState(null)
+
+  useEffect(() => {
+    fetchLinkedInStatus()
+      .then(setLinkedinStatus)
+      .catch(() => {})
+  }, [])
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -51,8 +64,8 @@ export function ContentLibraryPage() {
     })
   }, [contents, searchQuery, platformFilter, statusFilter])
 
-  const approvedItems = useMemo(
-    () => contents.filter((item) => item.status === 'Approved'),
+  const schedulableItems = useMemo(
+    () => contents.filter((item) => item.status === 'Approved' || item.status === 'Failed'),
     [contents]
   )
 
@@ -75,7 +88,24 @@ export function ContentLibraryPage() {
   }
 
   const handleRequestEdit = (item) => {
-    if (item.status === 'Approved' || item.status === 'Scheduled') {
+    if (item.status === 'Published') {
+      showToast({
+        title: 'Published post is locked',
+        description: 'Published LinkedIn posts cannot be edited in place.',
+        type: 'info',
+      })
+      return
+    }
+    const creatorLockedStatuses = ['Pending Approval', 'Approved', 'Scheduled', 'Publishing']
+    if (!isApprover && creatorLockedStatuses.includes(item.status)) {
+      showToast({
+        title: 'Approver access required',
+        description: `Content with status "${item.status}" is locked for Creators.`,
+        type: 'info',
+      })
+      return
+    }
+    if (item.status === 'Approved' || item.status === 'Scheduled' || item.status === 'Failed') {
       setViewTarget(null)
       setEditWarningTarget(item)
       return
@@ -83,9 +113,58 @@ export function ContentLibraryPage() {
     navigateToWorkspace(item)
   }
 
+  const handleConnectLinkedIn = async () => {
+    try {
+      const { authUrl } = await getLinkedInAuthUrl(`${window.location.origin}/settings`)
+      if (!authUrl) {
+        throw new Error('Backend did not return a LinkedIn authorization URL.')
+      }
+      window.location.assign(authUrl)
+    } catch (error) {
+      showToast({
+        title: 'Cannot start LinkedIn sign-in',
+        description: error?.message || 'Check your LinkedIn credentials in backend/.env.',
+        type: 'error',
+      })
+    }
+  }
+
+  const handleRetryPublish = async (item) => {
+    setRetryingId(item.content_id)
+    try {
+      const updated = await publishContentToLinkedIn(item.content_id, actorName)
+      upsertContent(updated, { syncBackend: false })
+      if (viewTarget?.content_id === item.content_id) {
+        setViewTarget(updated)
+      }
+      if (updated.status === 'Published') {
+        showToast({
+          title: 'Published to LinkedIn',
+          description: `"${updated.title}" is now live on your LinkedIn profile.`,
+          type: 'success',
+        })
+      } else {
+        showToast({
+          title: 'LinkedIn publish failed',
+          description: updated.publishError || 'Unable to publish to LinkedIn.',
+          type: 'error',
+        })
+      }
+    } catch (error) {
+      showToast({
+        title: 'LinkedIn publish failed',
+        description: error?.message || 'Unable to publish to LinkedIn.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
+  const actorName = user?.name?.trim() || settings.profile?.name?.trim() || 'Approver'
+
   const handleConfirmEditLocked = async () => {
     if (!editWarningTarget) return
-    const actorName = settings.profile?.name?.trim() || 'Maya Lin'
     try {
       const updated = await revertContentToDraftOnBackend(editWarningTarget.content_id, actorName)
       upsertContent(updated, { syncBackend: false })
@@ -107,7 +186,6 @@ export function ContentLibraryPage() {
   }
 
   const handleScheduleConfirm = async (contentId, scheduledAt) => {
-    const actorName = settings.profile?.name?.trim() || 'Maya Lin'
     const timeZone = settings.workspace?.timeZone || 'UTC'
     try {
       const updated = await scheduleContentOnBackend(contentId, {
@@ -184,9 +262,12 @@ export function ContentLibraryPage() {
       <ContentLibraryTable
         items={filteredItems}
         hasActiveFilters={hasActiveFilters}
+        retryingId={retryingId}
+        canManageLocked={isApprover}
         onView={setViewTarget}
         onEdit={handleRequestEdit}
-        onSchedule={setScheduleTarget}
+        onSchedule={isApprover ? setScheduleTarget : undefined}
+        onRetryPublish={isApprover ? handleRetryPublish : undefined}
         onDelete={setDeleteTarget}
         onClearFilters={handleClearFilters}
         onCreateNew={handleCreateNew}
@@ -195,17 +276,25 @@ export function ContentLibraryPage() {
       <ContentViewModal
         content={viewTarget}
         campaign={linkedCampaign}
+        retrying={Boolean(viewTarget && retryingId === viewTarget.content_id)}
+        canManageLocked={isApprover}
         onClose={() => setViewTarget(null)}
         onEdit={handleRequestEdit}
+        onRetryPublish={isApprover ? handleRetryPublish : undefined}
       />
 
-      <ScheduleModal
-        isOpen={Boolean(scheduleTarget)}
-        approvedItems={approvedItems}
-        initialContentId={scheduleTarget?.content_id || ''}
-        onSchedule={handleScheduleConfirm}
-        onClose={() => setScheduleTarget(null)}
-      />
+      {isApprover && (
+        <ScheduleModal
+          isOpen={Boolean(scheduleTarget)}
+          approvedItems={schedulableItems}
+          initialContentId={scheduleTarget?.content_id || ''}
+          timeZone={settings.workspace?.timeZone || 'UTC'}
+          linkedinStatus={linkedinStatus}
+          onConnectLinkedIn={handleConnectLinkedIn}
+          onSchedule={handleScheduleConfirm}
+          onClose={() => setScheduleTarget(null)}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={Boolean(editWarningTarget)}

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import time
 import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..config import GENERATION_DELAY_SECONDS
 from ..database import SessionLocal, get_db
-from ..models import Campaign, ContentItem, GenerationRequest
+from ..models import Campaign, ContentItem, GenerationRequest, User
 from ..schemas import (
     CancelScheduleRequest,
     ContentItemPayload,
@@ -18,11 +18,17 @@ from ..schemas import (
     ScheduleContentRequest,
 )
 from ..services.ai_router import has_configured_ai_provider
+from ..services.auth import get_current_user, require_approver
 from ..services.draft_generator import build_content_title, generate_channel_draft_with_meta
 from ..services.google_calendar import (
     GoogleTokenRevokedError,
     delete_google_event_for_content,
     sync_scheduled_event_to_google,
+)
+from ..services.linkedin import (
+    LinkedInPublishError,
+    normalize_timezone,
+    publish_content_item_to_linkedin,
 )
 from ..services.serializers import content_to_response, generation_to_response
 
@@ -37,7 +43,22 @@ def _display_datetime() -> str:
     return datetime.now().strftime("%b %-d, %Y at %-I:%M %p")
 
 
-def process_generation_request(request_id: str, session_factory=SessionLocal) -> None:
+LOCKED_FOR_CREATOR_STATUSES = (
+    "Pending Approval",
+    "Approved",
+    "Scheduled",
+    "Publishing",
+    "Published",
+)
+APPROVER_ONLY_TARGET_STATUSES = ("Approved", "Scheduled", "Publishing", "Published")
+
+
+def process_generation_request(
+    request_id: str,
+    session_factory=SessionLocal,
+    actor_id: str | None = None,
+    actor_name: str | None = None,
+) -> None:
     """Background worker updating status Queued -> Processing -> Completed/Failed and persisting drafts."""
     db = session_factory()
     try:
@@ -99,11 +120,20 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
                 prev.date = today_str
                 prev.submitted_at = None
                 prev.scheduled_at = None
+                prev.scheduled_timezone = "UTC"
+                prev.linkedin_post_id = None
+                prev.linkedin_post_url = None
+                prev.published_at = None
+                prev.publish_error = None
                 prev.status = "Draft"
                 prev.text = draft_text
                 prev.generated_text = draft_text
                 prev.variation_index = 0
                 prev.is_edited = False
+                if actor_id:
+                    prev.created_by_id = actor_id
+                if actor_name:
+                    prev.created_by_name = actor_name
                 prev.activity_history = [
                     *(prev.activity_history or []),
                     {
@@ -112,6 +142,7 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
                         "action": "Regenerated campaign draft",
                         "note": provider_note,
                         "createdAt": now_dt_str,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
                     },
                 ]
             else:
@@ -131,6 +162,8 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
                     variation_index=0,
                     is_edited=False,
                     reviewer_comments=[],
+                    created_by_id=actor_id,
+                    created_by_name=actor_name,
                     activity_history=[
                         {
                             "id": f"act-{uuid.uuid4().hex[:8]}",
@@ -138,6 +171,7 @@ def process_generation_request(request_id: str, session_factory=SessionLocal) ->
                             "action": "Generated draft",
                             "note": provider_note,
                             "createdAt": now_dt_str,
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
                         }
                     ],
                 )
@@ -167,6 +201,7 @@ def trigger_content_generation(
     background_tasks: BackgroundTasks,
     request: Request,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """Creates and triggers an idempotent content generation request."""
     campaign = db.get(Campaign, payload.campaign_id)
@@ -223,13 +258,23 @@ def trigger_content_generation(
         return generation_to_response(winner, results, duplicate=True)
 
     session_factory = getattr(request.app.state, "session_factory", SessionLocal)
-    background_tasks.add_task(process_generation_request, new_req.request_id, session_factory)
+    background_tasks.add_task(
+        process_generation_request,
+        new_req.request_id,
+        session_factory,
+        current_user.user_id,
+        current_user.name,
+    )
 
     return generation_to_response(new_req, [], duplicate=False)
 
 
 @router.get("/generation/{request_id}", response_model=GenerationStatusResponse)
-def get_generation_status(request_id: str, db: Session = Depends(get_db)):
+def get_generation_status(
+    request_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     """Returns generation request status and generated content items once completed."""
     req = db.get(GenerationRequest, request_id)
     if not req:
@@ -247,7 +292,10 @@ def get_generation_status(request_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("", response_model=list[ContentItemResponse])
-def list_content_items(db: Session = Depends(get_db)):
+def list_content_items(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     """Lists all content items across campaigns ordered by most recently updated."""
     items = db.query(ContentItem).order_by(ContentItem.updated_at.desc()).all()
     return [content_to_response(item) for item in items]
@@ -258,8 +306,9 @@ def upsert_content_item(
     content_id: str,
     payload: ContentItemPayload,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    """Updates or creates a content item (edits, approvals, scheduling) in PostgreSQL."""
+    """Updates or creates a content item (edits, submissions) in PostgreSQL."""
     campaign = db.get(Campaign, payload.campaign_id)
     if not campaign:
         raise HTTPException(
@@ -268,6 +317,18 @@ def upsert_content_item(
         )
 
     existing = db.get(ContentItem, content_id)
+    if current_user.role != "approver":
+        if payload.status in APPROVER_ONLY_TARGET_STATUSES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only an Approver can approve, schedule, or publish content.",
+            )
+        if existing and existing.status in LOCKED_FOR_CREATOR_STATUSES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Creators cannot edit content while status is '{existing.status}'.",
+            )
+
     date_value = payload.date or _display_date()
 
     if existing:
@@ -280,6 +341,8 @@ def upsert_content_item(
         existing.date = date_value
         existing.submitted_at = payload.submittedAt
         existing.scheduled_at = payload.scheduledAt
+        if payload.scheduledTimeZone:
+            existing.scheduled_timezone = normalize_timezone(payload.scheduledTimeZone)
         existing.status = payload.status
         existing.text = payload.text
         existing.generated_text = payload.generatedText
@@ -299,6 +362,7 @@ def upsert_content_item(
             date=date_value,
             submitted_at=payload.submittedAt,
             scheduled_at=payload.scheduledAt,
+            scheduled_timezone=normalize_timezone(payload.scheduledTimeZone),
             status=payload.status,
             text=payload.text,
             generated_text=payload.generatedText,
@@ -306,6 +370,8 @@ def upsert_content_item(
             is_edited=payload.isEdited,
             reviewer_comments=list(payload.reviewerComments),
             activity_history=list(payload.activityHistory),
+            created_by_id=current_user.user_id,
+            created_by_name=current_user.name,
         )
         db.add(record)
 
@@ -319,6 +385,7 @@ def regenerate_single_draft(
     content_id: str,
     payload: RegenerateDraftRequest | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """Generates an alternate copy variation for a single existing content item."""
     item = db.get(ContentItem, content_id)
@@ -326,6 +393,16 @@ def regenerate_single_draft(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Content item '{content_id}' was not found.",
+        )
+    if item.status == "Published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Published posts cannot be regenerated.",
+        )
+    if current_user.role != "approver" and item.status in LOCKED_FOR_CREATOR_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Creators cannot regenerate content while status is '{item.status}'.",
         )
 
     campaign = db.get(Campaign, item.campaign_id)
@@ -375,6 +452,7 @@ def regenerate_single_draft(
             "action": "Regenerated single draft",
             "note": f"Variation {next_variation + 1} via {provider_name} ({model_name})",
             "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         },
     ]
 
@@ -388,6 +466,7 @@ def schedule_content_item(
     content_id: str,
     payload: ScheduleContentRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
 ):
     """Schedules or reschedules an Approved/Scheduled item in PostgreSQL and syncs to Google Calendar."""
     item = db.get(ContentItem, content_id)
@@ -397,10 +476,10 @@ def schedule_content_item(
             detail=f"Content item '{content_id}' was not found.",
         )
 
-    if item.status not in ("Approved", "Scheduled"):
+    if item.status not in ("Approved", "Scheduled", "Failed"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Only Approved or Scheduled items can be scheduled (current status: {item.status}).",
+            detail=f"Only Approved, Scheduled, or Failed items can be scheduled (current status: {item.status}).",
         )
 
     try:
@@ -427,12 +506,14 @@ def schedule_content_item(
 
     item.status = "Scheduled"
     item.scheduled_at = payload.scheduledAt[:16]
+    item.scheduled_timezone = normalize_timezone(payload.timeZone)
+    item.publish_error = None
     item.date = parsed_dt.strftime("%b %-d, %Y")
     if google_event_id:
         item.google_event_id = google_event_id
         item.google_calendar_id = google_calendar_id
 
-    actor = (payload.actor or "").strip() or "Maya Lin"
+    actor = current_user.name or (payload.actor or "").strip() or "Approver"
     slot_label = parsed_dt.strftime("%b %-d, %Y at %-I:%M %p")
     action_label = "Rescheduled" if is_reschedule else "Scheduled"
     note_text = f"{action_label} for {slot_label}"
@@ -447,6 +528,7 @@ def schedule_content_item(
             "action": action_label,
             "note": note_text,
             "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         },
     ]
 
@@ -460,6 +542,7 @@ def cancel_content_schedule_item(
     content_id: str,
     payload: CancelScheduleRequest | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
 ):
     """Cancels scheduling on a Scheduled item, returns it to Approved, and removes Google event."""
     item = db.get(ContentItem, content_id)
@@ -469,11 +552,19 @@ def cancel_content_schedule_item(
             detail=f"Content item '{content_id}' was not found.",
         )
 
+    if item.status == "Published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Published items cannot be unscheduled.",
+        )
+
     delete_google_event_for_content(db, item)
 
-    actor = ((payload.actor if payload else "") or "").strip() or "Maya Lin"
+    actor = current_user.name or ((payload.actor if payload else "") or "").strip() or "Approver"
     item.status = "Approved"
     item.scheduled_at = None
+    item.scheduled_timezone = "UTC"
+    item.publish_error = None
     item.google_event_id = None
     item.google_calendar_id = None
     item.date = _display_date()
@@ -485,6 +576,7 @@ def cancel_content_schedule_item(
             "action": "Schedule cancelled",
             "note": "Returned to Approved",
             "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         },
     ]
 
@@ -498,6 +590,7 @@ def revert_content_to_draft_item(
     content_id: str,
     payload: CancelScheduleRequest | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
 ):
     """Returns an Approved or Scheduled item to Draft and removes any Google Calendar event."""
     item = db.get(ContentItem, content_id)
@@ -507,12 +600,20 @@ def revert_content_to_draft_item(
             detail=f"Content item '{content_id}' was not found.",
         )
 
+    if item.status == "Published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Published items cannot be reverted to Draft.",
+        )
+
     prev_status = item.status
     delete_google_event_for_content(db, item)
 
-    actor = ((payload.actor if payload else "") or "").strip() or "Maya Lin"
+    actor = current_user.name or ((payload.actor if payload else "") or "").strip() or "Approver"
     item.status = "Draft"
     item.scheduled_at = None
+    item.scheduled_timezone = "UTC"
+    item.publish_error = None
     item.google_event_id = None
     item.google_calendar_id = None
     item.date = _display_date()
@@ -524,6 +625,7 @@ def revert_content_to_draft_item(
             "action": "Returned to Draft for editing",
             "note": f"Previous status: {prev_status}",
             "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         },
     ]
 
@@ -533,7 +635,11 @@ def revert_content_to_draft_item(
 
 
 @router.delete("/{content_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_content_item(content_id: str, db: Session = Depends(get_db)):
+def delete_content_item(
+    content_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """Deletes a content item from PostgreSQL and cleans up any linked Google Calendar event."""
     item = db.get(ContentItem, content_id)
     if not item:
@@ -541,7 +647,48 @@ def delete_content_item(content_id: str, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Content item '{content_id}' was not found.",
         )
+    if current_user.role != "approver" and item.status in LOCKED_FOR_CREATOR_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Creators cannot delete content while status is '{item.status}'.",
+        )
     delete_google_event_for_content(db, item)
     db.delete(item)
     db.commit()
     return None
+
+
+@router.post("/{content_id}/publish-linkedin", response_model=ContentItemResponse)
+def publish_content_to_linkedin_now(
+    content_id: str,
+    payload: CancelScheduleRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
+):
+    """Publishes or retries a LinkedIn content item immediately on the connected personal profile."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+    if item.platform != "LinkedIn":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only LinkedIn content items can be published to LinkedIn.",
+        )
+
+    actor = current_user.name or ((payload.actor if payload else "") or "").strip() or "Approver"
+    try:
+        updated = publish_content_item_to_linkedin(
+            db,
+            content_id,
+            actor=actor,
+            require_due=False,
+        )
+        return content_to_response(updated)
+    except LinkedInPublishError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc

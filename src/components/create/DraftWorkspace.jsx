@@ -13,6 +13,7 @@ export function DraftWorkspace({
   selectedChannels,
   highlightedContentId,
   unlockedContentId,
+  canManageLocked = true,
   onTextChange,
   onRegenerate,
   onSaveDraft,
@@ -123,6 +124,7 @@ export function DraftWorkspace({
               campaignName={campaignName}
               isHighlighted={draft.content_id === highlightedContentId}
               unlockedContentId={unlockedContentId}
+              canManageLocked={canManageLocked}
               onTextChange={onTextChange}
               onRegenerate={onRegenerate}
               onSaveDraft={onSaveDraft}

@@ -1,15 +1,35 @@
-import { useEffect, useState } from 'react'
-import { Bell, Building2, Info, Palette, RotateCcw, Save, SlidersHorizontal, User } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import {
+  Bell,
+  Building2,
+  Info,
+  Link2,
+  Palette,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  User,
+  Users,
+} from 'lucide-react'
 import { AboutSection } from '../components/settings/AboutSection'
 import { AppearanceSection } from '../components/settings/AppearanceSection'
 import { ContentDefaultsSection } from '../components/settings/ContentDefaultsSection'
+import { IntegrationsSection } from '../components/settings/IntegrationsSection'
 import { NotificationsSection } from '../components/settings/NotificationsSection'
 import { ProfileSection } from '../components/settings/ProfileSection'
+import { TeamSection } from '../components/settings/TeamSection'
 import { WorkspaceSection } from '../components/settings/WorkspaceSection'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import { useToast } from '../context/ToastContext'
 import { normalizeTones } from '../data/briefOptions'
+import {
+  disconnectLinkedIn,
+  fetchLinkedInStatus,
+  getLinkedInAuthUrl,
+} from '../services/apiClient'
 import {
   getSettings,
   resetSettingsToDefault,
@@ -17,9 +37,11 @@ import {
   validateSettings,
 } from '../services/settingsStore'
 
-const SECTION_LINKS = [
+const BASE_SECTION_LINKS = [
   { id: 'settings-profile', label: 'Profile', icon: User },
   { id: 'settings-workspace', label: 'Workspace', icon: Building2 },
+  { id: 'settings-integrations', label: 'Connected Accounts', icon: Link2 },
+  { id: 'settings-team', label: 'Team & Roles', icon: Users, approverOnly: true },
   { id: 'settings-appearance', label: 'Appearance', icon: Palette },
   { id: 'settings-content-defaults', label: 'Content Defaults', icon: SlidersHorizontal },
   { id: 'settings-notifications', label: 'Notifications', icon: Bell },
@@ -27,16 +49,98 @@ const SECTION_LINKS = [
 ]
 
 /**
- * Settings page managing Profile, Workspace, Appearance, Content Defaults, Notifications, and About.
+ * Settings page managing Profile, Workspace, Connected Accounts, Team, Appearance, Content Defaults, Notifications, and About.
  */
 export function SettingsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { user, isApprover } = useAuth()
   const { themeMode, setThemeMode } = useTheme()
   const { showToast } = useToast()
+
+  const sectionLinks = BASE_SECTION_LINKS.filter((link) => !link.approverOnly || isApprover)
 
   const [formState, setFormState] = useState(() => getSettings())
   const [errors, setErrors] = useState({})
   const [resetDialogOpen, setResetDialogOpen] = useState(false)
   const [activeSection, setActiveSection] = useState('settings-profile')
+  const [linkedinStatus, setLinkedinStatus] = useState(null)
+  const [linkedinLoading, setLinkedinLoading] = useState(false)
+
+  const loadLinkedInConnection = useCallback(async () => {
+    try {
+      const data = await fetchLinkedInStatus()
+      setLinkedinStatus(data)
+      window.dispatchEvent(new Event('marketflow:linkedin-updated'))
+    } catch {
+      // Backend offline or unavailable
+    }
+  }, [])
+
+  useEffect(() => {
+    loadLinkedInConnection()
+  }, [loadLinkedInConnection])
+
+  useEffect(() => {
+    const liFlag = searchParams.get('linkedin')
+    const liError = searchParams.get('linkedin_error')
+    if (liFlag === 'connected') {
+      showToast({
+        title: 'LinkedIn connected',
+        description: 'Scheduled LinkedIn posts will now publish automatically to your profile.',
+        type: 'success',
+      })
+      setSearchParams({}, { replace: true })
+      loadLinkedInConnection()
+    } else if (liError) {
+      showToast({
+        title: 'LinkedIn connection failed',
+        description: liError,
+        type: 'error',
+      })
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams, showToast, loadLinkedInConnection])
+
+  const handleConnectLinkedIn = async () => {
+    setLinkedinLoading(true)
+    try {
+      const redirectUrl = `${window.location.origin}/settings`
+      const { authUrl } = await getLinkedInAuthUrl(redirectUrl)
+      if (!authUrl) {
+        throw new Error('Backend did not return a LinkedIn authorization URL.')
+      }
+      window.location.assign(authUrl)
+    } catch (error) {
+      setLinkedinLoading(false)
+      showToast({
+        title: 'Cannot start LinkedIn sign-in',
+        description: error?.message || 'Check your LinkedIn credentials in backend/.env.',
+        type: 'error',
+      })
+    }
+  }
+
+  const handleDisconnectLinkedIn = async () => {
+    setLinkedinLoading(true)
+    try {
+      const next = await disconnectLinkedIn()
+      setLinkedinStatus(next)
+      window.dispatchEvent(new Event('marketflow:linkedin-updated'))
+      showToast({
+        title: 'LinkedIn disconnected',
+        description: 'Your scheduled LinkedIn posts remain saved, but will not auto-publish until reconnected.',
+        type: 'info',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Disconnect failed',
+        description: error?.message || 'Unable to disconnect LinkedIn.',
+        type: 'error',
+      })
+    } finally {
+      setLinkedinLoading(false)
+    }
+  }
 
   useEffect(() => {
     setFormState((prev) => {
@@ -54,6 +158,7 @@ export function SettingsPage() {
       [section]: {
         ...prev[section],
         [field]: value,
+        ...(section === 'workspace' && field === 'timeZone' ? { timeZoneCustomized: true } : {}),
       },
     }))
 
@@ -156,7 +261,7 @@ export function SettingsPage() {
           aria-label="Settings sections"
           className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0"
         >
-          {SECTION_LINKS.map((link) => {
+          {sectionLinks.map((link) => {
             const Icon = link.icon
             const active = activeSection === link.id
             return (
@@ -210,6 +315,16 @@ export function SettingsPage() {
           errors={errors}
           onChange={(field, value) => updateSectionField('workspace', field, value)}
         />
+
+        <IntegrationsSection
+          linkedinStatus={linkedinStatus}
+          loading={linkedinLoading}
+          canManage={isApprover}
+          onConnectLinkedIn={handleConnectLinkedIn}
+          onDisconnectLinkedIn={handleDisconnectLinkedIn}
+        />
+
+        {isApprover && <TeamSection currentUser={user} />}
 
         <AppearanceSection
           onSelectMode={(mode) => updateSectionField('appearance', 'themeMode', mode)}

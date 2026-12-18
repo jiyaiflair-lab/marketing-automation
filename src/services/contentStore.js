@@ -22,12 +22,14 @@ export function createId(prefix) {
 }
 
 function createActivity(actor, action, note = '') {
+  const now = new Date()
   return {
     id: createId('act'),
     actor,
     action,
     note,
-    createdAt: formatDisplayDateTime(new Date()),
+    createdAt: formatDisplayDateTime(now),
+    timestamp: now.toISOString(),
   }
 }
 

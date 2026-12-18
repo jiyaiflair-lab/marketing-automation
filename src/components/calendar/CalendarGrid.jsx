@@ -77,6 +77,7 @@ function GoogleEventChip({ event, compact, onSelect }) {
 export function CalendarGrid({
   anchorDate,
   viewMode,
+  canManage = true,
   entriesByDate,
   googleEventsByDate,
   onSelectEntry,
@@ -124,7 +125,7 @@ export function CalendarGrid({
                     {day.getDate()}
                   </span>
                 </div>
-                {!isPastDay && (
+                {!isPastDay && canManage && (
                   <button
                     type="button"
                     onClick={() => onScheduleForDate(dateKey)}
@@ -223,7 +224,7 @@ export function CalendarGrid({
                       {day.getDate()}
                     </span>
 
-                    {!isPastDay && (
+                    {!isPastDay && canManage && (
                       <button
                         type="button"
                         onClick={() => onScheduleForDate(dateKey)}
