@@ -130,3 +130,18 @@ def require_approver(current_user: User = Depends(get_current_user)) -> User:
             detail="Approver role is required for this action.",
         )
     return current_user
+
+
+def resolve_approver(db: Session, approver_id: str | None) -> tuple[str | None, str | None]:
+    """Validates an assigned/default approver ID and returns (user_id, name) or (None, None)."""
+    clean_id = (approver_id or "").strip()
+    if not clean_id:
+        return None, None
+
+    approver = db.get(User, clean_id)
+    if not approver or not approver.is_active or approver.role != "approver":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Selected approver must be an active Approver account.",
+        )
+    return approver.user_id, approver.name

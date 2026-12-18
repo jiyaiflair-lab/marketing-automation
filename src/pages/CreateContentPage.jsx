@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { EMPTY_BRIEF, normalizeTones } from '../data/briefOptions'
 import {
+  fetchActiveApprovers,
   fetchCampaignDetailFromBackend,
   fetchGenerationStatus,
   regenerateContentOnBackend,
@@ -61,7 +62,11 @@ export function CreateContentPage() {
   const urlContentId = searchParams.get('contentId')
   const urlRequestId = searchParams.get('requestId')
 
-  const [brief, setBrief] = useState(() => buildDefaultBrief())
+  const [brief, setBrief] = useState(() => ({
+    ...buildDefaultBrief(),
+    assignedApproverId: user?.defaultApproverId || '',
+  }))
+  const [approvers, setApprovers] = useState([])
   const [errors, setErrors] = useState({})
   const [drafts, setDrafts] = useState([])
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -84,6 +89,12 @@ export function CreateContentPage() {
   }, [])
 
   useEffect(() => () => stopPolling(), [stopPolling])
+
+  useEffect(() => {
+    fetchActiveApprovers()
+      .then((list) => setApprovers(Array.isArray(list) ? list : []))
+      .catch(() => {})
+  }, [])
 
   const pollRequestStatus = useCallback(
     (requestId, campaignId) => {
@@ -154,7 +165,10 @@ export function CreateContentPage() {
     const targetCampaignId = urlCampaignId || getActiveCampaignId()
 
     if (!targetCampaignId) {
-      setBrief(buildDefaultBrief())
+      setBrief({
+        ...buildDefaultBrief(),
+        assignedApproverId: user?.defaultApproverId || '',
+      })
       setDrafts([])
       setHasUnsyncedChanges(false)
       setGenerationStatus(null)
@@ -195,7 +209,7 @@ export function CreateContentPage() {
     return () => {
       cancelled = true
     }
-  }, [urlCampaignId])
+  }, [urlCampaignId, user?.defaultApproverId])
 
   // Resume polling if page was refreshed while a generation request was active
   useEffect(() => {
@@ -398,7 +412,10 @@ export function CreateContentPage() {
 
   const handleResetBrief = () => {
     stopPolling()
-    setBrief(buildDefaultBrief())
+    setBrief({
+      ...buildDefaultBrief(),
+      assignedApproverId: user?.defaultApproverId || '',
+    })
     setErrors({})
     setDrafts([])
     setIsGenerating(false)
@@ -523,6 +540,7 @@ export function CreateContentPage() {
         ...draft,
         campaignName: campaignTitle,
         title: buildContentTitle({ campaignName: campaignTitle }, draft.platform),
+        assignedApproverId: brief.assignedApproverId || draft.assignedApproverId || null,
         isEdited: draft.text !== (draft.generatedText ?? ''),
       },
       user?.name || 'Creator'
@@ -582,6 +600,7 @@ export function CreateContentPage() {
       <CampaignBriefForm
         brief={brief}
         errors={errors}
+        approvers={approvers}
         isSubmitting={isSubmitting}
         isGenerating={isGenerating}
         hasActiveCampaign={Boolean(brief.campaign_id || drafts.length > 0)}

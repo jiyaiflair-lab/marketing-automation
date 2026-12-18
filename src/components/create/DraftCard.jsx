@@ -92,6 +92,11 @@ export function DraftCard({
           <div className="flex flex-wrap items-center gap-2">
             <PlatformBadge platform={draft.platform} />
             <StatusBadge status={draft.status} />
+            {draft.assignedApproverName && (
+              <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                Reviewer: {draft.assignedApproverName}
+              </span>
+            )}
             {draft.isEdited && (
               <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
                 Edited

@@ -52,6 +52,9 @@ export function ApprovalQueueTable({ items, hasActiveFilters, onReview, onClearF
                 Submitted Date
               </th>
               <th scope="col" className="px-5 py-3.5">
+                Assigned To
+              </th>
+              <th scope="col" className="px-5 py-3.5">
                 Status
               </th>
               <th scope="col" className="px-5 py-3.5 text-right">
@@ -76,6 +79,17 @@ export function ApprovalQueueTable({ items, hasActiveFilters, onReview, onClearF
                 </td>
                 <td className="px-5 py-3.5 whitespace-nowrap text-slate-500 dark:text-slate-400">
                   {item.submittedAt || item.date}
+                </td>
+                <td className="px-5 py-3.5 whitespace-nowrap">
+                  {item.assignedApproverName ? (
+                    <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 ring-1 ring-inset ring-indigo-200/80 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
+                      {item.assignedApproverName}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      Any Approver
+                    </span>
+                  )}
                 </td>
                 <td className="px-5 py-3.5 whitespace-nowrap">
                   <StatusBadge status={item.status} />

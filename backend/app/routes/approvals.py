@@ -10,8 +10,9 @@ from ..schemas import (
     ApprovalReviewRequest,
     ApprovalSummaryCounts,
     ContentItemResponse,
+    ReassignApproverRequest,
 )
-from ..services.auth import get_current_user, require_approver
+from ..services.auth import get_current_user, require_approver, resolve_approver
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -34,8 +35,9 @@ def list_approval_queue(
     search: str | None = Query(default=None),
     platform: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    assignment: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Returns real approval queue items, summary counts, and linked campaign briefs from PostgreSQL."""
     all_queue_items = (
@@ -50,9 +52,21 @@ def list_approval_queue(
         approved=sum(1 for item in all_queue_items if item.status == "Approved"),
         rejected=sum(1 for item in all_queue_items if item.status == "Rejected"),
         changesRequested=sum(1 for item in all_queue_items if item.status == "Changes Requested"),
+        assignedToMe=sum(
+            1
+            for item in all_queue_items
+            if item.status == "Pending Approval"
+            and item.assigned_approver_id == current_user.user_id
+        ),
+        unassigned=sum(
+            1
+            for item in all_queue_items
+            if item.status == "Pending Approval" and not item.assigned_approver_id
+        ),
     )
 
     query = (search or "").strip().lower()
+    assign_filter = (assignment or "").strip().lower()
     filtered = []
     for item in all_queue_items:
         if query and query not in item.title.lower() and query not in item.campaign_name.lower():
@@ -60,6 +74,10 @@ def list_approval_queue(
         if platform and platform != "All" and item.platform != platform:
             continue
         if status_filter and status_filter != "All" and item.status != status_filter:
+            continue
+        if assign_filter == "mine" and item.assigned_approver_id != current_user.user_id:
+            continue
+        if assign_filter == "unassigned" and item.assigned_approver_id:
             continue
         filtered.append(item)
 
@@ -205,6 +223,51 @@ def review_approval_item(
 
     item.reviewer_comments = next_comments
     item.activity_history = next_history
+
+    db.commit()
+    db.refresh(item)
+    return content_to_response(item)
+
+
+@router.post("/{content_id}/reassign", response_model=ContentItemResponse)
+def reassign_approval_item(
+    content_id: str,
+    payload: ReassignApproverRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
+):
+    """Reassigns a queue item to a specific Approver (or back to the Any Approver pool)."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+
+    if item.status not in QUEUE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot reassign item with status '{item.status}'.",
+        )
+
+    new_id, new_name = resolve_approver(db, payload.approverId)
+    item.assigned_approver_id = new_id
+    item.assigned_approver_name = new_name
+
+    now_str = _now_display_datetime()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    note = f"Assigned to {new_name}" if new_name else "Moved to Any Approver pool"
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": current_user.name,
+            "action": "Reassigned approver",
+            "note": note,
+            "createdAt": now_str,
+            "timestamp": now_iso,
+        },
+    ]
 
     db.commit()
     db.refresh(item)

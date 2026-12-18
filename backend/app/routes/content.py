@@ -18,7 +18,7 @@ from ..schemas import (
     ScheduleContentRequest,
 )
 from ..services.ai_router import has_configured_ai_provider
-from ..services.auth import get_current_user, require_approver
+from ..services.auth import get_current_user, require_approver, resolve_approver
 from ..services.draft_generator import build_content_title, generate_channel_draft_with_meta
 from ..services.google_calendar import (
     GoogleTokenRevokedError,
@@ -130,6 +130,8 @@ def process_generation_request(
                 prev.generated_text = draft_text
                 prev.variation_index = 0
                 prev.is_edited = False
+                prev.assigned_approver_id = campaign.assigned_approver_id
+                prev.assigned_approver_name = campaign.assigned_approver_name
                 if actor_id:
                     prev.created_by_id = actor_id
                 if actor_name:
@@ -164,6 +166,8 @@ def process_generation_request(
                     reviewer_comments=[],
                     created_by_id=actor_id,
                     created_by_name=actor_name,
+                    assigned_approver_id=campaign.assigned_approver_id,
+                    assigned_approver_name=campaign.assigned_approver_name,
                     activity_history=[
                         {
                             "id": f"act-{uuid.uuid4().hex[:8]}",
@@ -331,6 +335,24 @@ def upsert_content_item(
 
     date_value = payload.date or _display_date()
 
+    # Resolve assigned approver: payload override -> existing/campaign -> creator's default
+    if payload.assignedApproverId is not None:
+        assigned_id, assigned_name = resolve_approver(db, payload.assignedApproverId)
+    elif existing and existing.assigned_approver_id:
+        assigned_id, assigned_name = (
+            existing.assigned_approver_id,
+            existing.assigned_approver_name,
+        )
+    elif campaign.assigned_approver_id:
+        assigned_id, assigned_name = (
+            campaign.assigned_approver_id,
+            campaign.assigned_approver_name,
+        )
+    elif current_user.default_approver_id:
+        assigned_id, assigned_name = resolve_approver(db, current_user.default_approver_id)
+    else:
+        assigned_id, assigned_name = None, None
+
     if existing:
         existing.campaign_id = payload.campaign_id
         if payload.request_id is not None:
@@ -350,6 +372,8 @@ def upsert_content_item(
         existing.is_edited = payload.isEdited
         existing.reviewer_comments = list(payload.reviewerComments)
         existing.activity_history = list(payload.activityHistory)
+        existing.assigned_approver_id = assigned_id
+        existing.assigned_approver_name = assigned_name
         record = existing
     else:
         record = ContentItem(
@@ -372,6 +396,8 @@ def upsert_content_item(
             activity_history=list(payload.activityHistory),
             created_by_id=current_user.user_id,
             created_by_name=current_user.name,
+            assigned_approver_id=assigned_id,
+            assigned_approver_name=assigned_name,
         )
         db.add(record)
 

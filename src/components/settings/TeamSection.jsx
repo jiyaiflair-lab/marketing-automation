@@ -19,6 +19,9 @@ export function TeamSection({ currentUser }) {
   const [password, setPassword] = useState('')
   const [role, setRole] = useState('creator')
   const [jobTitle, setJobTitle] = useState('')
+  const [defaultApproverId, setDefaultApproverId] = useState('')
+
+  const activeApprovers = users.filter((u) => u.role === 'approver' && u.isActive)
 
   const loadUsers = useCallback(async () => {
     setLoading(true)
@@ -57,12 +60,14 @@ export function TeamSection({ currentUser }) {
         password,
         role,
         jobTitle: jobTitle.trim(),
+        defaultApproverId: role === 'creator' ? defaultApproverId || null : null,
       })
       setUsers((prev) => [...prev, created])
       setName('')
       setEmail('')
       setPassword('')
       setJobTitle('')
+      setDefaultApproverId('')
       setRole('creator')
       showToast({
         title: 'Team member added',
@@ -84,10 +89,10 @@ export function TeamSection({ currentUser }) {
     setUpdatingId(userId)
     try {
       const updated = await updateTeamUser(userId, patch)
-      setUsers((prev) => prev.map((u) => (u.user_id === updated.user_id ? updated : u)))
+      await loadUsers()
       showToast({
         title: 'Member updated',
-        description: successMsg,
+        description: successMsg || `${updated.name} updated.`,
         type: 'success',
       })
     } catch (error) {
@@ -163,15 +168,30 @@ export function TeamSection({ currentUser }) {
               Add User
             </button>
           </div>
-          <div className="mt-2.5">
+          <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <input
               type="text"
               value={jobTitle}
               onChange={(e) => setJobTitle(e.target.value)}
               placeholder="Optional job title (e.g. Copywriter, Social Media Manager)"
               aria-label="New member job title"
-              className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 sm:max-w-sm focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
+            {role === 'creator' && (
+              <select
+                value={defaultApproverId}
+                onChange={(e) => setDefaultApproverId(e.target.value)}
+                aria-label="Default approver for new creator"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <option value="">Default Approver: Any Approver</option>
+                {activeApprovers.map((ap) => (
+                  <option key={ap.user_id} value={ap.user_id}>
+                    Default Approver: {ap.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
@@ -223,10 +243,40 @@ export function TeamSection({ currentUser }) {
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                       {member.email}
                       {member.jobTitle ? ` · ${member.jobTitle}` : ''}
+                      {member.role === 'creator'
+                        ? ` · Default approver: ${member.defaultApproverName || 'Any Approver'}`
+                        : ''}
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex flex-wrap shrink-0 items-center gap-2">
+                    {member.role === 'creator' && (
+                      <select
+                        aria-label={`Default approver for ${member.name}`}
+                        value={member.defaultApproverId || ''}
+                        disabled={isBusy}
+                        onChange={(e) => {
+                          const nextId = e.target.value
+                          const chosen = activeApprovers.find((a) => a.user_id === nextId)
+                          handleUpdateUser(
+                            member.user_id,
+                            { defaultApproverId: nextId },
+                            chosen
+                              ? `${member.name}'s default approver set to ${chosen.name}.`
+                              : `${member.name}'s default approver set to Any Approver.`
+                          )
+                        }}
+                        className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="">Default: Any Approver</option>
+                        {activeApprovers.map((ap) => (
+                          <option key={ap.user_id} value={ap.user_id}>
+                            Default: {ap.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
                     <select
                       aria-label={`Role for ${member.name}`}
                       value={member.role}

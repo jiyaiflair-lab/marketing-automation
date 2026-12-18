@@ -20,8 +20,17 @@ class UserResponse(BaseModel):
     email: str
     role: USER_ROLES
     jobTitle: str = ""
+    defaultApproverId: str | None = None
+    defaultApproverName: str | None = None
     isActive: bool = True
     createdAt: str = ""
+
+
+class ApproverSummaryResponse(BaseModel):
+    user_id: str
+    name: str
+    email: str
+    jobTitle: str = ""
 
 
 class AuthSetupStatusResponse(BaseModel):
@@ -53,12 +62,14 @@ class CreateUserRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
     role: USER_ROLES = "creator"
     jobTitle: str = Field(default="", max_length=120)
+    defaultApproverId: str | None = None
 
 
 class UpdateUserRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     role: USER_ROLES | None = None
     jobTitle: str | None = Field(default=None, max_length=120)
+    defaultApproverId: str | None = None
     isActive: bool | None = None
     password: str | None = Field(default=None, min_length=6, max_length=128)
 
@@ -80,6 +91,7 @@ class CampaignPayload(BaseModel):
     channels: list[str] = Field(..., min_length=1)
     additionalInstructions: str = ""
     sheetSynced: bool = True
+    assignedApproverId: str | None = None
 
     @field_validator("tone")
     @classmethod
@@ -118,6 +130,8 @@ class CampaignResponse(BaseModel):
     lastSyncedAt: str | None = None
     createdById: str | None = None
     createdByName: str | None = None
+    assignedApproverId: str | None = None
+    assignedApproverName: str | None = None
     updatedAt: str
 
 
@@ -145,6 +159,7 @@ class ContentItemPayload(BaseModel):
     isEdited: bool = False
     reviewerComments: list[dict] = Field(default_factory=list)
     activityHistory: list[dict] = Field(default_factory=list)
+    assignedApproverId: str | None = None
 
 
 class ContentItemResponse(BaseModel):
@@ -173,6 +188,8 @@ class ContentItemResponse(BaseModel):
     activityHistory: list[dict]
     createdById: str | None = None
     createdByName: str | None = None
+    assignedApproverId: str | None = None
+    assignedApproverName: str | None = None
     updatedAt: str
 
 
@@ -216,6 +233,8 @@ class ApprovalSummaryCounts(BaseModel):
     approved: int = 0
     rejected: int = 0
     changesRequested: int = 0
+    assignedToMe: int = 0
+    unassigned: int = 0
 
 
 class ApprovalQueueResponse(BaseModel):
@@ -229,6 +248,10 @@ class ApprovalReviewRequest(BaseModel):
     text: str | None = None
     comment: str = ""
     actor: str = "Alex Rivera"
+
+
+class ReassignApproverRequest(BaseModel):
+    approverId: str | None = None
 
 
 class ScheduleContentRequest(BaseModel):

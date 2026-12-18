@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   Edit3,
@@ -7,6 +8,7 @@ import {
   MessageSquare,
   RotateCcw,
   Save,
+  UserCheck,
   X,
   XCircle,
 } from 'lucide-react'
@@ -22,16 +24,20 @@ export function ReviewPanel({
   item,
   campaign,
   canReview = true,
+  currentUserId = null,
+  approvers = [],
   onClose,
   onSaveCopy,
   onApprove,
   onReject,
   onRequestChanges,
+  onReassignApprover,
   onOpenInWorkspace,
 }) {
   const [previewText, setPreviewText] = useState('')
   const [feedbackInput, setFeedbackInput] = useState('')
   const [feedbackError, setFeedbackError] = useState('')
+  const [reassigning, setReassigning] = useState(false)
 
   useEffect(() => {
     if (!item) return
@@ -45,6 +51,13 @@ export function ReviewPanel({
   const isPending = item.status === 'Pending Approval'
   const canEditInReview = isPending && canReview
   const copyModified = previewText !== (item.text || '')
+  const assignedToOtherApprover = Boolean(
+    canReview &&
+      isPending &&
+      item.assignedApproverId &&
+      currentUserId &&
+      item.assignedApproverId !== currentUserId
+  )
   const maxGuidance = PLATFORM_CHAR_GUIDANCE[item.platform]
   const comments = item.reviewerComments || []
   const history = [...(item.activityHistory || [])].reverse()
@@ -88,6 +101,12 @@ export function ReviewPanel({
             <div className="flex flex-wrap items-center gap-2">
               <PlatformBadge platform={item.platform} />
               <StatusBadge status={item.status} />
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                <UserCheck className="h-3 w-3" />
+                {item.assignedApproverName
+                  ? `Assigned to ${item.assignedApproverName}`
+                  : 'Any Approver'}
+              </span>
             </div>
             <h2
               id="review-panel-title"
@@ -111,6 +130,62 @@ export function ReviewPanel({
 
         {/* Scrollable Content */}
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
+          {/* Soft Assignment Notice + Reassign Control */}
+          {(assignedToOtherApprover || (canReview && onReassignApprover)) && (
+            <div
+              className={[
+                'flex flex-col gap-3 rounded-2xl border p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between',
+                assignedToOtherApprover
+                  ? 'border-amber-200 bg-amber-50/85 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                  : 'border-slate-200/80 bg-slate-50/70 text-slate-700 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300',
+              ].join(' ')}
+            >
+              <div className="flex items-start gap-2">
+                {assignedToOtherApprover ? (
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                ) : (
+                  <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                )}
+                <div>
+                  <p className="font-semibold">
+                    {assignedToOtherApprover
+                      ? `Assigned to ${item.assignedApproverName}`
+                      : `Reviewer: ${item.assignedApproverName || 'Any Approver'}`}
+                  </p>
+                  {assignedToOtherApprover && (
+                    <p className="mt-0.5 opacity-90">
+                      You can still step in to review if needed, or reassign it.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {canReview && onReassignApprover && (
+                <select
+                  aria-label="Reassign approver"
+                  disabled={reassigning}
+                  value={item.assignedApproverId || ''}
+                  onChange={async (e) => {
+                    setReassigning(true)
+                    try {
+                      await onReassignApprover(item.content_id, e.target.value || null)
+                    } finally {
+                      setReassigning(false)
+                    }
+                  }}
+                  className="h-8 shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <option value="">Any Approver</option>
+                  {approvers.map((ap) => (
+                    <option key={ap.user_id} value={ap.user_id}>
+                      {ap.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
           {/* Campaign Brief Summary */}
           <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
             <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">

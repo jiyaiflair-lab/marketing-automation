@@ -14,6 +14,8 @@ def user_to_response(model: User) -> UserResponse:
         email=model.email,
         role=model.role,  # type: ignore[arg-type]
         jobTitle=model.job_title or "",
+        defaultApproverId=model.default_approver_id,
+        defaultApproverName=model.default_approver_name,
         isActive=bool(model.is_active),
         createdAt=model.created_at.isoformat() if model.created_at else "",
     )
@@ -43,6 +45,8 @@ def campaign_to_response(model: Campaign) -> CampaignResponse:
         lastSyncedAt=model.last_synced_at,
         createdById=model.created_by_id,
         createdByName=model.created_by_name,
+        assignedApproverId=model.assigned_approver_id,
+        assignedApproverName=model.assigned_approver_name,
         updatedAt=model.updated_at.isoformat() if model.updated_at else "",
     )
 
@@ -74,6 +78,8 @@ def content_to_response(model: ContentItem) -> ContentItemResponse:
         activityHistory=list(model.activity_history or []),
         createdById=model.created_by_id,
         createdByName=model.created_by_name,
+        assignedApproverId=model.assigned_approver_id,
+        assignedApproverName=model.assigned_approver_name,
         updatedAt=model.updated_at.isoformat() if model.updated_at else "",
     )
 

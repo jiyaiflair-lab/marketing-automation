@@ -45,6 +45,7 @@ function FieldError({ message }) {
 export function CampaignBriefForm({
   brief,
   errors,
+  approvers = [],
   isSubmitting,
   isGenerating,
   hasActiveCampaign,
@@ -288,17 +289,40 @@ export function CampaignBriefForm({
           <FieldError message={errors.channels} />
         </div>
 
-        {/* Additional Instructions */}
-        <div>
-          <FieldLabel htmlFor="additionalInstructions" label="Additional Instructions" />
-          <textarea
-            id="additionalInstructions"
-            rows={2}
-            value={brief.additionalInstructions}
-            onChange={(e) => onFieldChange('additionalInstructions', e.target.value)}
-            placeholder="Optional constraints, hashtags, links, or call-to-action notes..."
-            className={getInputClass(false)}
-          />
+        {/* Assigned Approver & Additional Instructions */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <FieldLabel htmlFor="assignedApproverId" label="Assigned Approver" />
+            <select
+              id="assignedApproverId"
+              value={brief.assignedApproverId || ''}
+              onChange={(e) => onFieldChange('assignedApproverId', e.target.value)}
+              className={getInputClass(false)}
+            >
+              <option value="">Any Approver (Shared Queue)</option>
+              {approvers.map((ap) => (
+                <option key={ap.user_id} value={ap.user_id}>
+                  {ap.name}
+                  {ap.jobTitle ? ` (${ap.jobTitle})` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+              Defaults to your Creator default approver; submissions for this campaign route here.
+            </p>
+          </div>
+
+          <div>
+            <FieldLabel htmlFor="additionalInstructions" label="Additional Instructions" />
+            <textarea
+              id="additionalInstructions"
+              rows={2}
+              value={brief.additionalInstructions}
+              onChange={(e) => onFieldChange('additionalInstructions', e.target.value)}
+              placeholder="Optional constraints, hashtags, links, or call-to-action notes..."
+              className={getInputClass(false)}
+            />
+          </div>
         </div>
 
         {/* Actions */}

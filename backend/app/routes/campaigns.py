@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Campaign, ContentItem, User
 from ..schemas import CampaignDetailResponse, CampaignPayload, CampaignResponse
-from ..services.auth import get_current_user
+from ..services.auth import get_current_user, resolve_approver
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
@@ -23,6 +23,7 @@ def save_or_submit_campaign(
     existing = db.get(Campaign, campaign_id)
 
     synced_at = datetime.now(timezone.utc).isoformat() if payload.sheetSynced else None
+    assigned_id, assigned_name = resolve_approver(db, payload.assignedApproverId)
 
     if existing:
         existing.campaign_name = payload.campaignName.strip()
@@ -35,8 +36,20 @@ def save_or_submit_campaign(
         existing.channels = list(payload.channels)
         existing.additional_instructions = payload.additionalInstructions.strip()
         existing.sheet_synced = bool(payload.sheetSynced)
+        existing.assigned_approver_id = assigned_id
+        existing.assigned_approver_name = assigned_name
         if synced_at:
             existing.last_synced_at = synced_at
+        db.query(ContentItem).filter(
+            ContentItem.campaign_id == campaign_id,
+            ContentItem.status.in_(("Draft", "Changes Requested", "Rejected")),
+        ).update(
+            {
+                "assigned_approver_id": assigned_id,
+                "assigned_approver_name": assigned_name,
+            },
+            synchronize_session=False,
+        )
         record = existing
     else:
         record = Campaign(
@@ -54,6 +67,8 @@ def save_or_submit_campaign(
             last_synced_at=synced_at,
             created_by_id=current_user.user_id,
             created_by_name=current_user.name,
+            assigned_approver_id=assigned_id,
+            assigned_approver_name=assigned_name,
         )
         db.add(record)
 

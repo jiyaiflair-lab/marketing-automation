@@ -99,3 +99,33 @@ def init_db():
                     "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(120)"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_approver_id VARCHAR(64)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_approver_name VARCHAR(120)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS assigned_approver_id VARCHAR(64)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS assigned_approver_name VARCHAR(120)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS assigned_approver_id VARCHAR(64)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS assigned_approver_name VARCHAR(120)"
+                )
+            )

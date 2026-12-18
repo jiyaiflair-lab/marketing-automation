@@ -23,6 +23,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default="creator")
     job_title: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    default_approver_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    default_approver_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
@@ -47,6 +49,8 @@ class Campaign(Base):
     last_synced_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_approver_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    assigned_approver_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -115,6 +119,8 @@ class ContentItem(Base):
     activity_history: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
     created_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_approver_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    assigned_approver_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now

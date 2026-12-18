@@ -16,7 +16,12 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { APPROVAL_QUEUE_STATUSES } from '../data/briefOptions'
 import { useSettingsStore } from '../hooks/useSettingsStore'
-import { fetchApprovalQueue, reviewApprovalItem } from '../services/apiClient'
+import {
+  fetchActiveApprovers,
+  fetchApprovalQueue,
+  reassignApprovalItem,
+  reviewApprovalItem,
+} from '../services/apiClient'
 import {
   setActiveCampaignId,
   syncGeneratedDraftsToCache,
@@ -28,6 +33,8 @@ const EMPTY_COUNTS = {
   approved: 0,
   rejected: 0,
   changesRequested: 0,
+  assignedToMe: 0,
+  unassigned: 0,
 }
 
 /**
@@ -48,7 +55,15 @@ export function ApprovalQueuePage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [platformFilter, setPlatformFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [assignmentFilter, setAssignmentFilter] = useState('all')
+  const [approvers, setApprovers] = useState([])
   const [selectedContentId, setSelectedContentId] = useState(null)
+
+  useEffect(() => {
+    fetchActiveApprovers()
+      .then((list) => setApprovers(Array.isArray(list) ? list : []))
+      .catch(() => {})
+  }, [])
 
   const loadQueue = useCallback(async () => {
     setIsLoading(true)
@@ -58,6 +73,7 @@ export function ApprovalQueuePage() {
         search: searchQuery,
         platform: platformFilter,
         status: statusFilter,
+        assignment: assignmentFilter,
       })
       const queueItems = data.items || []
       setItems(queueItems)
@@ -71,7 +87,7 @@ export function ApprovalQueuePage() {
     } finally {
       setIsLoading(false)
     }
-  }, [searchQuery, platformFilter, statusFilter])
+  }, [searchQuery, platformFilter, statusFilter, assignmentFilter])
 
   useEffect(() => {
     loadQueue()
@@ -128,13 +144,17 @@ export function ApprovalQueuePage() {
     : null
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() || platformFilter !== 'All' || statusFilter !== 'All'
+    searchQuery.trim() ||
+      platformFilter !== 'All' ||
+      statusFilter !== 'All' ||
+      assignmentFilter !== 'all'
   )
 
   const handleClearFilters = () => {
     setSearchQuery('')
     setPlatformFilter('All')
     setStatusFilter('All')
+    setAssignmentFilter('all')
   }
 
   const reviewerName = user?.name?.trim() || settings.profile?.name?.trim() || 'Approver'
@@ -239,6 +259,27 @@ export function ApprovalQueuePage() {
     }
   }
 
+  const handleReassignApprover = async (contentId, approverId) => {
+    try {
+      const updated = await reassignApprovalItem(contentId, approverId)
+      upsertContent(updated, { syncBackend: false })
+      await loadQueue()
+      showToast({
+        title: 'Reviewer updated',
+        description: updated.assignedApproverName
+          ? `"${updated.title}" assigned to ${updated.assignedApproverName}.`
+          : `"${updated.title}" moved to Any Approver pool.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Reassignment failed',
+        description: error?.message || 'Unable to reassign approver.',
+        type: 'error',
+      })
+    }
+  }
+
   const handleOpenInWorkspace = (item) => {
     setSelectedContentId(null)
     setActiveCampaignId(item.campaign_id)
@@ -265,6 +306,43 @@ export function ApprovalQueuePage() {
           />
         ))}
       </section>
+
+      {isApprover && (
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'all', label: 'All Queue', count: totalQueueCount },
+            { id: 'mine', label: 'Assigned to Me', count: counts.assignedToMe },
+            { id: 'unassigned', label: 'Unassigned (Any Approver)', count: counts.unassigned },
+          ].map((tab) => {
+            const active = assignmentFilter === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAssignmentFilter(tab.id)}
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                  active
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]',
+                ].join(' ')}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={[
+                    'tabular-nums rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+                    active
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                  ].join(' ')}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       <ContentFilterBar
         searchQuery={searchQuery}
@@ -316,11 +394,14 @@ export function ApprovalQueuePage() {
         item={activeReviewItem}
         campaign={activeCampaign}
         canReview={isApprover}
+        currentUserId={user?.user_id || null}
+        approvers={approvers}
         onClose={() => setSelectedContentId(null)}
         onSaveCopy={handleSaveCopy}
         onApprove={handleApprove}
         onReject={handleReject}
         onRequestChanges={handleRequestChanges}
+        onReassignApprover={handleReassignApprover}
         onOpenInWorkspace={handleOpenInWorkspace}
       />
     </div>

@@ -89,6 +89,7 @@ export function saveCampaignToBackend(brief) {
       channels: Array.isArray(brief.channels) ? brief.channels : [],
       additionalInstructions: (brief.additionalInstructions || '').trim(),
       sheetSynced: Boolean(brief.sheetSynced),
+      assignedApproverId: brief.assignedApproverId || null,
     }),
   })
 }
@@ -148,13 +149,26 @@ export function deleteContentOnBackend(contentId) {
   })
 }
 
-export function fetchApprovalQueue({ search = '', platform = 'All', status = 'All' } = {}) {
+export function fetchApprovalQueue({
+  search = '',
+  platform = 'All',
+  status = 'All',
+  assignment = 'all',
+} = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())
   if (platform && platform !== 'All') params.set('platform', platform)
   if (status && status !== 'All') params.set('status', status)
+  if (assignment && assignment !== 'all') params.set('assignment', assignment)
   const qs = params.toString()
   return requestJson(`/approvals${qs ? `?${qs}` : ''}`)
+}
+
+export function reassignApprovalItem(contentId, approverId) {
+  return requestJson(`/approvals/${encodeURIComponent(contentId)}/reassign`, {
+    method: 'POST',
+    body: JSON.stringify({ approverId: approverId || null }),
+  })
 }
 
 export function reviewApprovalItem(contentId, { decision, text, comment = '', actor = 'Alex Rivera' }) {
@@ -300,10 +314,21 @@ export function fetchTeamUsers() {
   return requestJson('/users')
 }
 
-export function createTeamUser({ name, email, password, role, jobTitle }) {
+export function fetchActiveApprovers() {
+  return requestJson('/users/approvers')
+}
+
+export function createTeamUser({ name, email, password, role, jobTitle, defaultApproverId }) {
   return requestJson('/users', {
     method: 'POST',
-    body: JSON.stringify({ name, email, password, role, jobTitle }),
+    body: JSON.stringify({
+      name,
+      email,
+      password,
+      role,
+      jobTitle,
+      defaultApproverId: role === 'creator' ? defaultApproverId || null : null,
+    }),
   })
 }
 

@@ -56,6 +56,7 @@ export const EMPTY_BRIEF = {
   tone: [],
   channels: [],
   additionalInstructions: '',
+  assignedApproverId: '',
   sheetSynced: false,
   lastSyncedAt: null,
 }
