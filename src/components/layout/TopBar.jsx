@@ -48,7 +48,11 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
 
     document.addEventListener('mousedown', handleOutsideClick)
     document.addEventListener('keydown', handleShortcut)
-    return () => {
+    const showAvatar =
+    profile.avatar &&
+    (!user || (profile.email || '').toLowerCase() === (user.email || '').toLowerCase())
+
+  return () => {
       document.removeEventListener('mousedown', handleOutsideClick)
       document.removeEventListener('keydown', handleShortcut)
     }
@@ -57,6 +61,10 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
   const handleMarkAllRead = () => {
     setNotifications((prev) => prev.map((item) => ({ ...item, unread: false })))
   }
+
+  const showAvatar =
+    profile.avatar &&
+    (!user || (profile.email || '').toLowerCase() === (user.email || '').toLowerCase())
 
   return (
     <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/80 px-4 backdrop-blur-xl sm:px-6 dark:border-white/[0.07] dark:bg-[#0B101D]/80">
@@ -204,7 +212,7 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
             aria-expanded={profileOpen}
             className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white py-1 pr-2.5 pl-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-slate-50 dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
           >
-            {profile.avatar && !user ? (
+            {showAvatar ? (
               <img
                 src={profile.avatar}
                 alt={`${displayName} avatar`}

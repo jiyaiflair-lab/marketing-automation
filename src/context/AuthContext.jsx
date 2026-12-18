@@ -7,8 +7,27 @@ import {
   getAuthToken,
   loginWithPassword,
   setAuthToken,
+  updateCurrentUserProfile,
 } from '../services/apiClient'
 import { hydrateStoreFromBackend } from '../services/contentStore'
+import { getSettings, saveSettings } from '../services/settingsStore'
+
+function syncSettingsProfileWithUser(user) {
+  if (!user) return
+  const current = getSettings()
+  const isDifferentUser =
+    (current.profile?.email || '').toLowerCase() !== (user.email || '').toLowerCase()
+  saveSettings({
+    ...current,
+    profile: {
+      ...current.profile,
+      avatar: isDifferentUser ? '' : current.profile?.avatar || '',
+      name: user.name || current.profile?.name || '',
+      email: user.email || current.profile?.email || '',
+      jobTitle: user.jobTitle || '',
+    },
+  })
+}
 
 const AuthContext = createContext({
   user: null,
@@ -18,6 +37,7 @@ const AuthContext = createContext({
   isCreator: false,
   login: async () => {},
   bootstrapAdmin: async () => {},
+  updateProfile: async () => {},
   logout: () => {},
   refreshSession: async () => {},
 })
@@ -47,6 +67,7 @@ export function AuthProvider({ children }) {
 
       const me = await fetchCurrentUser()
       setUser(me)
+      syncSettingsProfileWithUser(me)
       await hydrateStoreFromBackend()
     } catch {
       setAuthToken('')
@@ -74,6 +95,7 @@ export function AuthProvider({ children }) {
     setAuthToken(res.accessToken)
     setUser(res.user)
     setNeedsSetup(false)
+    syncSettingsProfileWithUser(res.user)
     await hydrateStoreFromBackend()
     return res.user
   }, [])
@@ -83,8 +105,16 @@ export function AuthProvider({ children }) {
     setAuthToken(res.accessToken)
     setUser(res.user)
     setNeedsSetup(false)
+    syncSettingsProfileWithUser(res.user)
     await hydrateStoreFromBackend()
     return res.user
+  }, [])
+
+  const updateProfile = useCallback(async ({ name, jobTitle }) => {
+    const updated = await updateCurrentUserProfile({ name, jobTitle })
+    setUser(updated)
+    syncSettingsProfileWithUser(updated)
+    return updated
   }, [])
 
   const logout = useCallback(() => {
@@ -100,6 +130,7 @@ export function AuthProvider({ children }) {
     isCreator: user?.role === 'creator',
     login,
     bootstrapAdmin,
+    updateProfile,
     logout,
     refreshSession,
   }

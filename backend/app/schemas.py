@@ -63,6 +63,11 @@ class UpdateUserRequest(BaseModel):
     password: str | None = Field(default=None, min_length=6, max_length=128)
 
 
+class UpdateOwnProfileRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    jobTitle: str = Field(default="", max_length=120)
+
+
 class CampaignPayload(BaseModel):
     campaign_id: str | None = None
     campaignName: str = Field(..., min_length=1, max_length=255)

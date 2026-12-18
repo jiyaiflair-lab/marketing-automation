@@ -289,6 +289,13 @@ export function fetchCurrentUser() {
   return requestJson('/auth/me')
 }
 
+export function updateCurrentUserProfile({ name, jobTitle }) {
+  return requestJson('/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify({ name, jobTitle }),
+  })
+}
+
 export function fetchTeamUsers() {
   return requestJson('/users')
 }

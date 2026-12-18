@@ -53,13 +53,38 @@ const BASE_SECTION_LINKS = [
  */
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { user, isApprover } = useAuth()
+  const { user, isApprover, updateProfile } = useAuth()
   const { themeMode, setThemeMode } = useTheme()
   const { showToast } = useToast()
 
   const sectionLinks = BASE_SECTION_LINKS.filter((link) => !link.approverOnly || isApprover)
 
-  const [formState, setFormState] = useState(() => getSettings())
+  const [formState, setFormState] = useState(() => {
+    const base = getSettings()
+    if (!user) return base
+    return {
+      ...base,
+      profile: {
+        ...base.profile,
+        name: user.name || base.profile.name,
+        email: user.email || base.profile.email,
+        jobTitle: user.jobTitle ?? base.profile.jobTitle,
+      },
+    }
+  })
+
+  useEffect(() => {
+    if (!user) return
+    setFormState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        name: user.name || prev.profile.name,
+        email: user.email || prev.profile.email,
+        jobTitle: user.jobTitle ?? '',
+      },
+    }))
+  }, [user])
   const [errors, setErrors] = useState({})
   const [resetDialogOpen, setResetDialogOpen] = useState(false)
   const [activeSection, setActiveSection] = useState('settings-profile')
@@ -214,7 +239,7 @@ export function SettingsPage() {
     })
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     const validationErrors = validateSettings(formState)
     if (Object.keys(validationErrors).length > 0) {
@@ -228,27 +253,53 @@ export function SettingsPage() {
     }
 
     setErrors({})
-    const saved = saveSettings({
-      ...formState,
-      appearance: { themeMode },
-    })
-    setFormState(saved)
-    showToast({
-      title: 'Settings saved',
-      description: 'Your profile, workspace, and content defaults were updated.',
-      type: 'success',
-    })
+    try {
+      if (user) {
+        await updateProfile({
+          name: formState.profile.name.trim(),
+          jobTitle: (formState.profile.jobTitle || '').trim(),
+        })
+      }
+      const saved = saveSettings({
+        ...formState,
+        appearance: { themeMode },
+      })
+      setFormState(saved)
+      showToast({
+        title: 'Settings saved',
+        description: 'Your profile, workspace, and content defaults were updated.',
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Save failed',
+        description: error?.message || 'Unable to update your profile.',
+        type: 'error',
+      })
+    }
   }
 
   const handleConfirmReset = () => {
     const defaults = resetSettingsToDefault()
-    setFormState(defaults)
+    const nextState = user
+      ? saveSettings({
+          ...defaults,
+          profile: {
+            ...defaults.profile,
+            avatar: '',
+            name: user.name || defaults.profile.name,
+            email: user.email || defaults.profile.email,
+            jobTitle: user.jobTitle ?? '',
+          },
+        })
+      : defaults
+    setFormState(nextState)
     setErrors({})
-    setThemeMode(defaults.appearance.themeMode)
+    setThemeMode(nextState.appearance.themeMode)
     setResetDialogOpen(false)
     showToast({
       title: 'Settings reset to defaults',
-      description: 'All preferences were restored. Your saved content library was preserved.',
+      description: 'All preferences were restored. Your account and content library were preserved.',
       type: 'info',
     })
   }
@@ -306,6 +357,8 @@ export function SettingsPage() {
       <div className="space-y-6">
         <ProfileSection
           profile={formState.profile}
+          role={user?.role}
+          emailLocked={Boolean(user)}
           errors={errors}
           onChange={(field, value) => updateSectionField('profile', field, value)}
         />

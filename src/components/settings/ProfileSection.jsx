@@ -18,7 +18,7 @@ function getInputClass(hasError) {
 /**
  * Profile settings section with size-limited avatar upload and user metadata fields.
  */
-export function ProfileSection({ profile, errors, onChange }) {
+export function ProfileSection({ profile, role, emailLocked = false, errors, onChange }) {
   const fileInputRef = useRef(null)
   const [avatarError, setAvatarError] = useState('')
 
@@ -145,14 +145,23 @@ export function ProfileSection({ profile, errors, onChange }) {
               className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               Email <span className="text-rose-500">*</span>
+              {role && (
+                <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 uppercase dark:bg-indigo-500/15 dark:text-indigo-300">
+                  {role}
+                </span>
+              )}
             </label>
             <input
               id="settings-profile-email"
               type="email"
               value={profile.email}
+              readOnly={emailLocked}
               onChange={(e) => onChange('email', e.target.value)}
               placeholder="name@company.com"
-              className={getInputClass(Boolean(errors.profileEmail))}
+              className={[
+                getInputClass(Boolean(errors.profileEmail)),
+                emailLocked ? 'cursor-not-allowed bg-slate-50 opacity-80 dark:bg-slate-900' : '',
+              ].join(' ')}
             />
             {errors.profileEmail && (
               <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">

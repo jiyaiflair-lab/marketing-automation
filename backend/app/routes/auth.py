@@ -10,6 +10,7 @@ from ..schemas import (
     AuthSetupStatusResponse,
     AuthTokenResponse,
     CreateUserRequest,
+    UpdateOwnProfileRequest,
     UpdateUserRequest,
     UserResponse,
 )
@@ -92,6 +93,19 @@ def login_user(payload: AuthLoginRequest, db: Session = Depends(get_db)):
 
 @router.get("/api/auth/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
+    return user_to_response(current_user)
+
+
+@router.patch("/api/auth/me", response_model=UserResponse)
+def update_me(
+    payload: UpdateOwnProfileRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    current_user.name = payload.name.strip()
+    current_user.job_title = payload.jobTitle.strip()
+    db.commit()
+    db.refresh(current_user)
     return user_to_response(current_user)
 
 
