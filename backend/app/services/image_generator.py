@@ -1,14 +1,53 @@
 import base64
+import io
 import logging
 from pathlib import Path
 import re
 import uuid
 import httpx
+from PIL import Image, ImageOps
 
 from .. import config
 from ..models import Campaign, ContentItem
+from .ai_router import generate_with_routing, has_configured_ai_provider
 
 logger = logging.getLogger(__name__)
+
+VISUAL_DIRECTOR_SYSTEM_PROMPT = """You are a senior commercial art director turning a marketing post or campaign brief into ONE concrete visual scene prompt for an AI image generator (Flux).
+
+Return ONLY the finished visual prompt (55 to 110 words) — no labels, no quotes, no commentary, no bullet points.
+
+<rules>
+1. Translate abstract concepts into concrete, physical, photographable subjects, props, people, actions, environment, lighting, camera framing, and color palette.
+   - Example: "manual spreadsheets stepping aside for automation" -> "A calm marketing strategist at a sunlit minimalist oak desk where messy stacks of paper forms and sticky notes on the left give way to a sleek, softly glowing laptop and tidy workspace on the right, warm editorial daylight, shallow depth of field."
+2. Prioritize the generated post text when provided, grounded with the product and audience context. If no post copy exists yet, translate the full campaign brief into a compelling scene.
+3. Always incorporate the user's additional image instructions into the visual scene (interpreting goals like "catchy / scroll-stopping" visually via bold contrast, expressive framing, or focal drama — NEVER repeat meta-phrases like "catchy image", "stop scrolling", or "convert leads").
+4. When Framing is landscape, compose a wide horizontal shot with the main subject vertically centered in the middle band so wide cropping keeps the entire focal subject intact.
+5. CRITICAL ANTI-GIBBERISH RULE: Never include words like "text", "words", "letters", "headline", "caption", "typography", "logo", "watermark", "no text", numbers, dates, years (such as 2026), hashtags, or emojis in your prompt. Describe clean blank screens, unlabelled surfaces, or pure photography/illustration so the image model never renders garbled letters.
+</rules>"""
+
+THEME_SCENE_TEMPLATES = (
+    (
+        ("spreadsheet", "manual", "automation", "workflow", "repetitive", "approval", "process"),
+        "Modern sunlit minimalist desk where scattered paper checklists on one side give way to a sleek glowing laptop workspace and tidy espresso cup on the other, crisp editorial commercial photography, warm natural light, shallow depth of field",
+    ),
+    (
+        ("team", "collaboration", "leadership", "meeting", "culture", "announcement"),
+        "Marketing leaders collaborating around a bright modern studio table with natural daylight, warm wooden tones, authentic candid commercial photography, crisp focus",
+    ),
+    (
+        ("launch", "release", "new", "announce", "product", "feature"),
+        "Hero commercial studio composition featuring a sleek glowing glass interface floating above a minimalist architectural pedestal, dramatic soft rim lighting, clean editorial aesthetic",
+    ),
+    (
+        ("growth", "analytics", "strategy", "planning", "quarter", "results"),
+        "Focused strategist reviewing a clean luminous visual board in a glass-walled modern office at golden hour, balanced composition, crisp editorial photography",
+    ),
+)
+
+DEFAULT_SCENE_TEMPLATE = (
+    "Clean modern commercial editorial photography of an authentic workspace bathed in warm natural daylight, sleek laptop and subtle architectural depth, crisp focus, rich balanced color palette"
+)
 
 CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4/accounts"
 
@@ -19,9 +58,9 @@ CHANNEL_DEFAULT_RATIOS = {
 }
 
 ASPECT_DIMENSIONS = {
-    "landscape": (1024, 768),
+    "landscape": (1200, 628),
     "square": (1024, 1024),
-    "portrait": (768, 1024),
+    "portrait": (864, 1080),
 }
 
 
@@ -54,45 +93,135 @@ def get_channel_dimensions(platform: str, aspect_ratio: str | None = None) -> tu
     return ASPECT_DIMENSIONS.get(ratio, ASPECT_DIMENSIONS["square"])
 
 
-def build_image_prompt(
+def _strip_non_visual_noise(raw: str) -> str:
+    cleaned = re.sub(r"#\S+", "", raw or "")
+    cleaned = re.sub(r"\b(?:19|20)\d{2}\b", "", cleaned)
+    cleaned = re.sub(r"\b(?:no text|no watermarks?|no logos?|stop scrolling|scroll-stopping)\b", "", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip(" ,.-")
+
+
+def _build_visual_director_input(
+    item: ContentItem,
+    campaign: Campaign | None = None,
+    *,
+    custom_prompt: str | None = None,
+    style: str = "",
+    aspect_ratio: str | None = None,
+) -> str:
+    post_text = (item.text or "").strip()
+    has_post_copy = bool(post_text)
+
+    product = (campaign.product_name if campaign else item.campaign_name) or item.campaign_name
+    audience = (campaign.target_audience if campaign else "") or "marketing professionals"
+    tone = (campaign.tone if campaign else "") or "Professional"
+    ratio = (aspect_ratio or "").strip().lower() or CHANNEL_DEFAULT_RATIOS.get(
+        item.platform, "square"
+    )
+
+    sections = [
+        f"Target Platform: {item.platform} (Framing: {ratio})",
+        f"Tone: {tone}",
+    ]
+
+    if has_post_copy:
+        sections.append(f"Primary Context — Generated Post Copy:\n{post_text}")
+        sections.append(
+            "Supporting Brand Context:\n"
+            f"- Product/Service: {product}\n"
+            f"- Target Audience: {audience}"
+        )
+        if campaign and campaign.objective:
+            sections.append(f"- Objective: {campaign.objective}")
+    else:
+        sections.append(
+            "Primary Context — Campaign Brief (post copy not generated yet):\n"
+            f"- Campaign Name: {(campaign.campaign_name if campaign else item.campaign_name) or ''}\n"
+            f"- Product/Service: {product}\n"
+            f"- Description: {(campaign.product_description if campaign else '') or 'Modern marketing solution'}\n"
+            f"- Target Audience: {audience}\n"
+            f"- Objective: {(campaign.objective if campaign else '') or 'Brand Awareness'}\n"
+            f"- Key Messages: {(campaign.key_messages if campaign else '') or 'None'}"
+        )
+
+    clean_user_notes = (custom_prompt or "").strip()
+    sections.append(
+        f"User's Additional Image Details:\n{clean_user_notes if clean_user_notes else 'None'}"
+    )
+    if (style or "").strip():
+        sections.append(f"Requested Visual Style: {style.strip()}")
+
+    return "\n\n".join(sections)
+
+
+def _fallback_scene_prompt(
     item: ContentItem,
     campaign: Campaign | None = None,
     *,
     custom_prompt: str | None = None,
     style: str = "",
 ) -> str:
-    """Builds a clean visual prompt from custom input or from the campaign brief and post copy."""
-    clean_custom = (custom_prompt or "").strip()
-    clean_style = (style or "").strip()
-
-    if clean_custom:
-        base_prompt = clean_custom
-    else:
-        product = (campaign.product_name if campaign else item.campaign_name) or "modern SaaS product"
-        desc = (campaign.product_description if campaign else "") or ""
-        audience = (campaign.target_audience if campaign else "") or "marketing teams"
-        objective = (campaign.objective if campaign else "") or "brand awareness"
-        excerpt = re.sub(r"\s+", " ", (item.text or "").strip())[:180]
-
-        parts = [
-            f"Editorial marketing visual for {product}",
-            f"for {audience}" if audience else "",
-            f"highlighting {objective.lower()}" if objective else "",
+    combined_source = " ".join(
+        [
+            item.text or "",
+            campaign.product_description if campaign else "",
+            campaign.objective if campaign else "",
+            campaign.key_messages if campaign else "",
         ]
-        if desc:
-            parts.append(desc[:160])
-        elif excerpt:
-            parts.append(excerpt)
+    ).lower()
 
-        base_prompt = ", ".join(p for p in parts if p)
-        base_prompt = (
-            f"{base_prompt}. High-craft modern commercial photography and clean abstract UI composition, "
-            "balanced lighting, crisp details, no embedded text, no watermarks, no logos."
+    scene = DEFAULT_SCENE_TEMPLATE
+    for keywords, template in THEME_SCENE_TEMPLATES:
+        if any(kw in combined_source for kw in keywords):
+            scene = template
+            break
+
+    parts = [scene]
+    clean_custom = _strip_non_visual_noise(custom_prompt or "")
+    if clean_custom:
+        parts.append(clean_custom)
+    if (style or "").strip():
+        parts.append(f"{style.strip()} aesthetic")
+    return ". ".join(parts)
+
+
+def build_image_prompt(
+    item: ContentItem,
+    campaign: Campaign | None = None,
+    *,
+    custom_prompt: str | None = None,
+    style: str = "",
+    aspect_ratio: str | None = None,
+) -> str:
+    """
+    Translates post copy (or campaign brief when copy isn't generated yet) + user image details
+    into a concrete visual scene prompt via the AI router, with a clean theme-based fallback.
+    """
+    if has_configured_ai_provider():
+        director_input = _build_visual_director_input(
+            item,
+            campaign,
+            custom_prompt=custom_prompt,
+            style=style,
+            aspect_ratio=aspect_ratio,
         )
+        try:
+            scene_prompt, provider_name, _ = generate_with_routing(
+                director_input,
+                system_prompt=VISUAL_DIRECTOR_SYSTEM_PROMPT,
+            )
+            cleaned = _strip_non_visual_noise(scene_prompt)
+            if cleaned:
+                logger.info("Built visual director image prompt via %s", provider_name)
+                return cleaned
+        except Exception as exc:
+            logger.warning("Visual director prompt translation failed, using fallback: %s", exc)
 
-    if clean_style:
-        return f"{base_prompt}. Visual style: {clean_style}"
-    return base_prompt
+    return _fallback_scene_prompt(
+        item,
+        campaign,
+        custom_prompt=custom_prompt,
+        style=style,
+    )
 
 
 def _detect_mime_type(data: bytes, content_type_header: str = "") -> str:
@@ -153,7 +282,52 @@ def _extract_image_from_response(resp: httpx.Response) -> tuple[bytes, str]:
     raise ImageGenerationError("Cloudflare Workers AI response did not contain image data.")
 
 
-def generate_image_bytes(prompt: str, *, width: int = 1024, height: int = 768) -> tuple[bytes, str]:
+def fit_image_to_dimensions(
+    image_bytes: bytes, mime_type: str, *, width: int, height: int
+) -> tuple[bytes, str]:
+    """
+    Center-crops and resizes a generated image to exact target dimensions (e.g. 1200x628 for LinkedIn)
+    so social feeds display it edge-to-edge without black letterbox/pillarbox bars.
+    """
+    if width <= 0 or height <= 0:
+        return image_bytes, mime_type
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            if img.size == (width, height):
+                return image_bytes, mime_type
+
+            fitted = ImageOps.fit(
+                img,
+                (width, height),
+                method=Image.Resampling.LANCZOS,
+                centering=(0.5, 0.5),
+            )
+            out_buf = io.BytesIO()
+            fmt = {
+                "image/jpeg": "JPEG",
+                "image/webp": "WEBP",
+                "image/png": "PNG",
+            }.get(mime_type, "PNG")
+
+            if fmt == "JPEG":
+                if fitted.mode in ("RGBA", "LA", "P"):
+                    fitted = fitted.convert("RGB")
+                fitted.save(out_buf, format="JPEG", quality=92, optimize=True)
+                return out_buf.getvalue(), "image/jpeg"
+            if fmt == "WEBP":
+                fitted.save(out_buf, format="WEBP", quality=92)
+                return out_buf.getvalue(), "image/webp"
+            fitted.save(out_buf, format="PNG", optimize=True)
+            return out_buf.getvalue(), "image/png"
+    except Exception:
+        # Preserve raw bytes if input isn't a decodable raster image (e.g. synthetic test payloads)
+        return image_bytes, mime_type
+
+
+def generate_image_bytes(
+    prompt: str, *, width: int = 1200, height: int = 628
+) -> tuple[bytes, str]:
     """Calls Cloudflare Workers AI (custom Worker URL or direct REST API) and returns (bytes, mime_type)."""
     if not is_cloudflare_image_configured():
         raise ImageGenerationNotConfiguredError(
@@ -201,7 +375,8 @@ def generate_image_bytes(prompt: str, *, width: int = 1024, height: int = 768) -
             + (f": {detail}" if detail else ".")
         )
 
-    return _extract_image_from_response(resp)
+    raw_bytes, mime_type = _extract_image_from_response(resp)
+    return fit_image_to_dimensions(raw_bytes, mime_type, width=width, height=height)
 
 
 def save_generated_image(content_id: str, image_bytes: bytes, mime_type: str) -> str:

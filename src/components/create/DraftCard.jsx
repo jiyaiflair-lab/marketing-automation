@@ -53,15 +53,11 @@ export function DraftCard({
     (draft.status === 'Approved' || draft.status === 'Scheduled') && canManageLocked
   const [isEditing, setIsEditing] = useState(isHighlighted && !isLockedStatus)
   const [imagePromptOpen, setImagePromptOpen] = useState(false)
-  const [customPrompt, setCustomPrompt] = useState(draft.imagePrompt || '')
+  const [customPrompt, setCustomPrompt] = useState('')
   const [imageStyle, setImageStyle] = useState('')
   const [aspectRatio, setAspectRatio] = useState('')
   const textareaRef = useRef(null)
   const cardRef = useRef(null)
-
-  useEffect(() => {
-    setCustomPrompt(draft.imagePrompt || '')
-  }, [draft.imagePrompt])
 
   useEffect(() => {
     if (isHighlighted) {
@@ -229,7 +225,7 @@ export function DraftCard({
                 onClick={() => setImagePromptOpen((prev) => !prev)}
                 className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
-                {imagePromptOpen ? 'Hide Prompt' : 'Customize Prompt'}
+                {imagePromptOpen ? 'Hide Details' : 'Add Image Details'}
               </button>
               <button
                 type="button"
@@ -283,7 +279,7 @@ export function DraftCard({
               rows={2}
               value={customPrompt}
               onChange={(e) => setCustomPrompt(e.target.value)}
-              placeholder="Optional custom visual prompt (leave blank to auto-generate from campaign brief & post text)..."
+              placeholder="Optional additional image details (automatically combined with your post & campaign context)..."
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -305,10 +301,10 @@ export function DraftCard({
                 onChange={(e) => setAspectRatio(e.target.value)}
                 className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
-                <option value="">Size: Auto ({draft.platform === 'Instagram' ? 'Square' : 'Landscape'})</option>
-                <option value="landscape">Size: Landscape (4:3)</option>
-                <option value="square">Size: Square (1:1)</option>
-                <option value="portrait">Size: Portrait (3:4)</option>
+                <option value="">Size: Auto ({draft.platform === 'Instagram' ? 'Square' : 'LinkedIn Wide 1.91:1'})</option>
+                <option value="landscape">Size: Landscape (1200×628)</option>
+                <option value="square">Size: Square (1024×1024)</option>
+                <option value="portrait">Size: Portrait (4:5)</option>
               </select>
             </div>
           </div>
@@ -324,7 +320,7 @@ export function DraftCard({
             <img
               src={draft.imageUrl}
               alt={`${draft.platform} generated visual`}
-              className="max-h-64 w-full object-cover"
+              className="max-h-64 w-full bg-slate-100 object-contain dark:bg-slate-950"
             />
             {draft.imagePrompt && (
               <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500 line-clamp-2 dark:border-slate-800 dark:text-slate-400">

@@ -109,12 +109,13 @@ def _call_openai_compatible(
     api_key: str,
     model: str,
     user_prompt: str,
+    system_prompt: str = SYSTEM_PROMPT,
     extra_body: dict | None = None,
 ) -> str:
     body = {
         "model": model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.7,
@@ -144,6 +145,7 @@ def _call_gemini(
     api_key: str,
     model: str,
     user_prompt: str,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> str:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     response = client.post(
@@ -153,7 +155,7 @@ def _call_gemini(
             "Content-Type": "application/json",
         },
         json={
-            "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.7,
@@ -171,7 +173,11 @@ def _call_gemini(
     return cleaned
 
 
-def generate_with_routing(user_prompt: str) -> tuple[str, str, str]:
+def generate_with_routing(
+    user_prompt: str,
+    *,
+    system_prompt: str = SYSTEM_PROMPT,
+) -> tuple[str, str, str]:
     """
     Routes copy generation through providers in strict order:
     1. NVIDIA -> 2. Gemini -> 3. Mistral -> 4. OpenAI.
@@ -191,6 +197,7 @@ def generate_with_routing(user_prompt: str) -> tuple[str, str, str]:
                     api_key=key,
                     model=mdl,
                     user_prompt=user_prompt,
+                    system_prompt=system_prompt,
                     extra_body={"chat_template_kwargs": {"enable_thinking": False}},
                 ),
             )
@@ -206,6 +213,7 @@ def generate_with_routing(user_prompt: str) -> tuple[str, str, str]:
                     api_key=key,
                     model=mdl,
                     user_prompt=user_prompt,
+                    system_prompt=system_prompt,
                 ),
             )
         )
@@ -221,6 +229,7 @@ def generate_with_routing(user_prompt: str) -> tuple[str, str, str]:
                     api_key=key,
                     model=mdl,
                     user_prompt=user_prompt,
+                    system_prompt=system_prompt,
                 ),
             )
         )
@@ -236,6 +245,7 @@ def generate_with_routing(user_prompt: str) -> tuple[str, str, str]:
                     api_key=key,
                     model=mdl,
                     user_prompt=user_prompt,
+                    system_prompt=system_prompt,
                 ),
             )
         )

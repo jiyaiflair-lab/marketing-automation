@@ -1,18 +1,25 @@
 import base64
 from datetime import datetime, timedelta, timezone
+import io
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import uuid
 
 from fastapi.testclient import TestClient
 import httpx
+from PIL import Image
 import pytest
 
 from app import config
 from app.database import SessionLocal, init_db
 from app.main import app
 from app.models import Campaign, ContentItem, LinkedInConnection, User
-from app.services.image_generator import delete_media_file
+from app.services.image_generator import (
+    build_image_prompt,
+    delete_media_file,
+    generate_image_bytes,
+    get_channel_dimensions,
+)
 from tests.auth_helpers import get_or_create_user_headers
 
 
@@ -270,3 +277,135 @@ def test_cloudflare_image_generation_rbac_and_linkedin_media_publish(
         db.commit()
     finally:
         db.close()
+
+
+def test_visual_director_uses_post_or_campaign_context_plus_user_details(monkeypatch):
+    campaign = Campaign(
+        campaign_id="cmp-vd-1",
+        campaign_name="Automation 2026",
+        product_name="MarketFlow",
+        product_description="Automated approvals and content calendar for marketing teams.",
+        target_audience="Marketing Ops Leads",
+        objective="Product Launch",
+        key_messages="No more spreadsheets",
+        tone="Professional",
+        channels=["LinkedIn"],
+        additional_instructions="",
+        sheet_synced=True,
+    )
+    item_with_copy = ContentItem(
+        content_id="cnt-vd-1",
+        campaign_id="cmp-vd-1",
+        title="Automation 2026 — LinkedIn",
+        campaign_name="Automation 2026",
+        platform="LinkedIn",
+        date="Dec 21, 2026",
+        status="Draft",
+        text="2026 isn't just a new year - let automation replace copying data between spreadsheets.",
+        generated_text="",
+        variation_index=0,
+        is_edited=False,
+        reviewer_comments=[],
+        activity_history=[],
+    )
+    item_empty = ContentItem(
+        content_id="cnt-vd-2",
+        campaign_id="cmp-vd-1",
+        title="Automation 2026 — Instagram",
+        campaign_name="Automation 2026",
+        platform="Instagram",
+        date="Dec 21, 2026",
+        status="Draft",
+        text="",
+        generated_text="",
+        variation_index=0,
+        is_edited=False,
+        reviewer_comments=[],
+        activity_history=[],
+    )
+
+    captured_inputs = []
+
+    def fake_routing(user_prompt, *, system_prompt=None):
+        captured_inputs.append(user_prompt)
+        return (
+            "Sunlit oak desk where scattered paper forms transition into a clean glowing laptop screen, warm editorial photography",
+            "nvidia",
+            "test-model",
+        )
+
+    monkeypatch.setattr("app.services.image_generator.has_configured_ai_provider", lambda: True)
+    monkeypatch.setattr("app.services.image_generator.generate_with_routing", fake_routing)
+
+    # Case 1: Post copy exists -> sends post copy + supporting brand context + user additional details
+    prompt1 = build_image_prompt(
+        item_with_copy,
+        campaign,
+        custom_prompt="show a calm marketer with coffee",
+        style="Modern SaaS Editorial",
+    )
+    assert "Primary Context — Generated Post Copy" in captured_inputs[0]
+    assert "Supporting Brand Context" in captured_inputs[0]
+    assert "show a calm marketer with coffee" in captured_inputs[0]
+    assert "Sunlit oak desk" in prompt1
+
+    # Case 2: Post copy is empty -> sends full Campaign Brief + user additional details
+    prompt2 = build_image_prompt(
+        item_empty,
+        campaign,
+        custom_prompt="bright studio look",
+    )
+    assert "Primary Context — Campaign Brief" in captured_inputs[1]
+    assert "Automated approvals and content calendar" in captured_inputs[1]
+    assert "bright studio look" in captured_inputs[1]
+    assert "Sunlit oak desk" in prompt2
+
+    # Case 3: Fallback when no text AI provider is configured strips hashtags/years/meta-phrases
+    monkeypatch.setattr("app.services.image_generator.has_configured_ai_provider", lambda: False)
+    fallback_prompt = build_image_prompt(
+        item_with_copy,
+        campaign,
+        custom_prompt="stop scrolling #marketing 2026 sunlit office",
+    )
+    assert "2026" not in fallback_prompt
+    assert "#marketing" not in fallback_prompt
+    assert "stop scrolling" not in fallback_prompt.lower()
+    assert "sunlit office" in fallback_prompt
+
+
+def test_linkedin_landscape_autofit_crops_square_flux_output_to_1200x628(monkeypatch):
+    monkeypatch.setattr(config, "CLOUDFLARE_ACCOUNT_ID", "cf-acct-123")
+    monkeypatch.setattr(config, "CLOUDFLARE_API_TOKEN", "cf-token-xyz")
+    monkeypatch.setattr(config, "CLOUDFLARE_WORKER_URL", "")
+
+    # Simulate Flux returning a 1024x1024 square JPEG
+    buf = io.BytesIO()
+    Image.new("RGB", (1024, 1024), color=(30, 80, 180)).save(buf, format="JPEG")
+    square_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    class FakeFluxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            resp = MagicMock(spec=httpx.Response)
+            resp.status_code = 200
+            resp.headers = {"content-type": "application/json"}
+            resp.json.return_value = {"success": True, "result": {"image": square_b64}}
+            return resp
+
+    w, h = get_channel_dimensions("LinkedIn")
+    assert (w, h) == (1200, 628)
+
+    with patch("app.services.image_generator.httpx.Client", FakeFluxClient):
+        fitted_bytes, mime = generate_image_bytes("Warm editorial office", width=w, height=h)
+
+    assert mime == "image/jpeg"
+    with Image.open(io.BytesIO(fitted_bytes)) as out_img:
+        assert out_img.size == (1200, 628)

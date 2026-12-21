@@ -739,6 +739,7 @@ def generate_post_image(
         campaign,
         custom_prompt=payload.prompt if payload else None,
         style=payload.style if payload else "",
+        aspect_ratio=payload.aspectRatio if payload else None,
     )
     width, height = get_channel_dimensions(
         item.platform,
