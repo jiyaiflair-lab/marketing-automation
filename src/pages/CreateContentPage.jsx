@@ -9,6 +9,7 @@ import { EMPTY_BRIEF, normalizeTones } from '../data/briefOptions'
 import {
   fetchActiveApprovers,
   fetchCampaignDetailFromBackend,
+  fetchCampaignsFromBackend,
   fetchGenerationStatus,
   fetchImageConfig,
   generatePostImageOnBackend,
@@ -23,6 +24,7 @@ import {
   createId,
   getActiveCampaignId,
   getCampaignById,
+  getCampaigns,
   getContentsByCampaignId,
   markCampaignSubmitted,
   saveBriefAsDrafts,
@@ -70,6 +72,8 @@ export function CreateContentPage() {
     assignedApproverId: user?.defaultApproverId || '',
   }))
   const [approvers, setApprovers] = useState([])
+  const [campaigns, setCampaigns] = useState(() => getCampaigns())
+  const [generationMode, setGenerationMode] = useState('append')
   const [errors, setErrors] = useState({})
   const [drafts, setDrafts] = useState([])
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -102,6 +106,15 @@ export function CreateContentPage() {
     fetchImageConfig()
       .then(setImageConfig)
       .catch(() => {})
+    fetchCampaignsFromBackend()
+      .then((list) => {
+        if (!Array.isArray(list)) return
+        list.forEach((camp) => saveCampaign({ ...camp, tone: normalizeTones(camp.tone) }))
+        setCampaigns(list)
+      })
+      .catch(() => {
+        setCampaigns(getCampaigns())
+      })
   }, [])
 
   const pollRequestStatus = useCallback(
@@ -117,7 +130,17 @@ export function CreateContentPage() {
           if (statusData.status === 'Completed') {
             stopPolling()
             const returnedDrafts = syncGeneratedDraftsToCache(statusData.results || [])
-            setDrafts(getContentsByCampaignId(campaignId))
+            try {
+              const detail = await fetchCampaignDetailFromBackend(campaignId)
+              if (detail?.contents) {
+                syncGeneratedDraftsToCache(detail.contents)
+                setDrafts(detail.contents)
+              } else {
+                setDrafts(getContentsByCampaignId(campaignId))
+              }
+            } catch {
+              setDrafts(getContentsByCampaignId(campaignId))
+            }
             setIsGenerating(false)
             setGenerationError(null)
             idempotencyKeyRef.current = createId('idem')
@@ -209,6 +232,12 @@ export function CreateContentPage() {
         setDrafts(detail.contents || [])
         setActiveCampaignId(savedCamp.campaign_id)
         setHasUnsyncedChanges(false)
+        setCampaigns((prev) => {
+          const exists = prev.some((c) => c.campaign_id === savedCamp.campaign_id)
+          return exists
+            ? prev.map((c) => (c.campaign_id === savedCamp.campaign_id ? savedCamp : c))
+            : [savedCamp, ...prev]
+        })
       })
       .catch(() => {
         // Keep local cache if campaign isn't in DB yet
@@ -333,6 +362,12 @@ export function CreateContentPage() {
       setSearchParams({ campaignId: syncedCampaign.campaign_id }, { replace: true })
       setHasUnsyncedChanges(false)
       idempotencyKeyRef.current = createId('idem')
+      setCampaigns((prev) => {
+        const exists = prev.some((c) => c.campaign_id === syncedCampaign.campaign_id)
+        return exists
+          ? prev.map((c) => (c.campaign_id === syncedCampaign.campaign_id ? syncedCampaign : c))
+          : [syncedCampaign, ...prev]
+      })
 
       showToast({
         title: 'Campaign details submitted',
@@ -384,13 +419,24 @@ export function CreateContentPage() {
         channels: brief.channels,
         additional_instructions: brief.additionalInstructions,
         idempotency_key: idempotencyKeyRef.current,
+        mode: generationMode,
       })
 
       setGenerationStatus(response.status)
 
       if (response.status === 'Completed') {
         const returnedDrafts = syncGeneratedDraftsToCache(response.results || [])
-        setDrafts(getContentsByCampaignId(brief.campaign_id))
+        try {
+          const detail = await fetchCampaignDetailFromBackend(brief.campaign_id)
+          if (detail?.contents) {
+            syncGeneratedDraftsToCache(detail.contents)
+            setDrafts(detail.contents)
+          } else {
+            setDrafts(getContentsByCampaignId(brief.campaign_id))
+          }
+        } catch {
+          setDrafts(getContentsByCampaignId(brief.campaign_id))
+        }
         setIsGenerating(false)
         idempotencyKeyRef.current = createId('idem')
         showToast({
@@ -429,6 +475,7 @@ export function CreateContentPage() {
     setIsGenerating(false)
     setGenerationStatus(null)
     setGenerationError(null)
+    setGenerationMode('append')
     setHasUnsyncedChanges(false)
     idempotencyKeyRef.current = createId('idem')
     setActiveCampaignId(null)
@@ -438,6 +485,34 @@ export function CreateContentPage() {
       description: 'Prefilled with your Content Defaults. Previous drafts remain in Content Library.',
       type: 'info',
     })
+  }
+
+  const handleSelectExistingCampaign = (campaignId) => {
+    if (!campaignId) {
+      handleResetBrief()
+      return
+    }
+    stopPolling()
+    setErrors({})
+    setIsGenerating(false)
+    setGenerationStatus(null)
+    setGenerationError(null)
+    setGenerationMode('append')
+    setHasUnsyncedChanges(false)
+    idempotencyKeyRef.current = createId('idem')
+    setActiveCampaignId(campaignId)
+    setSearchParams({ campaignId }, { replace: true })
+  }
+
+  const handleGenerationModeChange = (nextMode) => {
+    setGenerationMode(nextMode)
+    idempotencyKeyRef.current = createId('idem')
+  }
+
+  const handleDraftTitleChange = (contentId, nextTitle) => {
+    setDrafts((prev) =>
+      prev.map((item) => (item.content_id === contentId ? { ...item, title: nextTitle } : item))
+    )
   }
 
   const handleDraftTextChange = (contentId, nextText) => {
@@ -489,7 +564,7 @@ export function CreateContentPage() {
     const newText = generateChannelDraft(sourceBrief, draft.platform, nextVariation)
     const updated = upsertContent({
       ...draft,
-      title: buildContentTitle(sourceBrief, draft.platform),
+      title: draft.title?.trim() || buildContentTitle(sourceBrief, draft.platform),
       campaignName: sourceBrief.campaignName,
       text: newText,
       generatedText: newText,
@@ -518,21 +593,31 @@ export function CreateContentPage() {
     performRegenerate(draft)
   }
 
-  const handleSaveDraftCard = (draft) => {
-    const updated = upsertContent({
+  const handleSaveDraftCard = async (draft) => {
+    const campaignTitle = brief.campaignName?.trim() || draft.campaignName
+    const localSaved = upsertContent({
       ...draft,
-      campaignName: brief.campaignName?.trim() || draft.campaignName,
-      title: buildContentTitle(
-        { campaignName: brief.campaignName?.trim() || draft.campaignName },
-        draft.platform
-      ),
+      campaignName: campaignTitle,
+      title:
+        draft.title?.trim() ||
+        buildContentTitle({ campaignName: campaignTitle }, draft.platform),
       status: 'Draft',
       isEdited: draft.text !== (draft.generatedText ?? ''),
     })
 
     setDrafts((prev) =>
-      prev.map((item) => (item.content_id === updated.content_id ? updated : item))
+      prev.map((item) => (item.content_id === localSaved.content_id ? localSaved : item))
     )
+
+    try {
+      const persisted = await upsertContentOnBackend(localSaved)
+      upsertContent(persisted, { syncBackend: false })
+      setDrafts((prev) =>
+        prev.map((item) => (item.content_id === persisted.content_id ? persisted : item))
+      )
+    } catch {
+      // Local cache remains saved if backend sync fails
+    }
 
     showToast({
       title: 'Draft saved',
@@ -547,7 +632,9 @@ export function CreateContentPage() {
       {
         ...draft,
         campaignName: campaignTitle,
-        title: buildContentTitle({ campaignName: campaignTitle }, draft.platform),
+        title:
+          draft.title?.trim() ||
+          buildContentTitle({ campaignName: campaignTitle }, draft.platform),
         assignedApproverId: brief.assignedApproverId || draft.assignedApproverId || null,
         isEdited: draft.text !== (draft.generatedText ?? ''),
       },
@@ -657,6 +744,9 @@ export function CreateContentPage() {
         brief={brief}
         errors={errors}
         approvers={approvers}
+        campaigns={campaigns}
+        generationMode={generationMode}
+        hasEditableDrafts={drafts.some((item) => item.status === 'Draft')}
         isSubmitting={isSubmitting}
         isGenerating={isGenerating}
         hasActiveCampaign={Boolean(brief.campaign_id || drafts.length > 0)}
@@ -664,6 +754,8 @@ export function CreateContentPage() {
         onFieldChange={handleFieldChange}
         onToggleTone={handleToggleTone}
         onToggleChannel={handleToggleChannel}
+        onSelectExistingCampaign={handleSelectExistingCampaign}
+        onGenerationModeChange={handleGenerationModeChange}
         onSaveAsDraft={handleSaveBriefAsDraft}
         onSubmitCampaign={handleSubmitCampaign}
         onGenerate={handleGenerate}
@@ -682,6 +774,7 @@ export function CreateContentPage() {
         canManageLocked={isApprover}
         imageConfigured={imageConfig?.configured !== false}
         generatingImageId={generatingImageId}
+        onTitleChange={handleDraftTitleChange}
         onTextChange={handleDraftTextChange}
         onRegenerate={handleRequestRegenerate}
         onGenerateImage={handleGenerateImage}

@@ -34,6 +34,7 @@ export function DraftCard({
   canManageLocked = true,
   imageConfigured = true,
   isGeneratingImage = false,
+  onTitleChange,
   onTextChange,
   onRegenerate,
   onGenerateImage,
@@ -115,7 +116,7 @@ export function DraftCard({
     >
       {/* Card Header */}
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3.5 dark:border-slate-800">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <PlatformBadge platform={draft.platform} />
             <StatusBadge status={draft.status} />
@@ -130,8 +131,22 @@ export function DraftCard({
               </span>
             )}
           </div>
-          <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
-            {campaignName || draft.campaignName}
+          {isLockedStatus ? (
+            <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {draft.title || campaignName || draft.campaignName}
+            </p>
+          ) : (
+            <input
+              type="text"
+              aria-label="Post title"
+              value={draft.title || ''}
+              onChange={(e) => onTitleChange?.(draft.content_id, e.target.value)}
+              placeholder={`${campaignName || draft.campaignName || 'Campaign'} — ${draft.platform} Post`}
+              className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none dark:text-slate-200 dark:hover:border-slate-700 dark:focus:bg-slate-950"
+            />
+          )}
+          <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+            Campaign: {campaignName || draft.campaignName}
           </p>
         </div>
       </div>

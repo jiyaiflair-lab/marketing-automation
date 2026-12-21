@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, CheckCircle2, Edit3, ExternalLink, Loader2, RotateCw, X } from 'lucide-react'
+import { AlertTriangle, Calendar, CheckCircle2, Edit3, ExternalLink, FolderInput, Loader2, RotateCw, X } from 'lucide-react'
 import { formatToneDisplay } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { PostAuditTrail } from '../ui/PostAuditTrail'
@@ -14,6 +14,7 @@ export function ContentViewModal({
   canManageLocked = true,
   onClose,
   onEdit,
+  onMoveCampaign,
   onRetryPublish,
 }) {
   if (!content) return null
@@ -179,6 +180,24 @@ export function ContentViewModal({
               {retrying ? 'Retrying...' : 'Retry Publish'}
             </button>
           )}
+          {onMoveCampaign &&
+            (canManageLocked ||
+              ![
+                'Pending Approval',
+                'Approved',
+                'Scheduled',
+                'Publishing',
+                'Published',
+              ].includes(content.status)) && (
+              <button
+                type="button"
+                onClick={() => onMoveCampaign(content)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <FolderInput className="h-4 w-4" />
+                Move Campaign
+              </button>
+            )}
           {content.status !== 'Published' &&
             (canManageLocked ||
               !['Pending Approval', 'Approved', 'Scheduled', 'Publishing'].includes(

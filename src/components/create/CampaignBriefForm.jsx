@@ -46,6 +46,9 @@ export function CampaignBriefForm({
   brief,
   errors,
   approvers = [],
+  campaigns = [],
+  generationMode = 'append',
+  hasEditableDrafts = false,
   isSubmitting,
   isGenerating,
   hasActiveCampaign,
@@ -53,6 +56,8 @@ export function CampaignBriefForm({
   onFieldChange,
   onToggleTone,
   onToggleChannel,
+  onSelectExistingCampaign,
+  onGenerationModeChange,
   onSaveAsDraft,
   onSubmitCampaign,
   onGenerate,
@@ -92,16 +97,34 @@ export function CampaignBriefForm({
           </p>
         </div>
 
-        {hasActiveCampaign && (
-          <button
-            type="button"
-            onClick={onReset}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            New Brief
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {campaigns.length > 0 && (
+            <select
+              aria-label="Load existing campaign"
+              value={brief.campaign_id || ''}
+              onChange={(e) => onSelectExistingCampaign?.(e.target.value)}
+              disabled={isBusy}
+              className="max-w-[230px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 focus:border-indigo-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="">New campaign / Pick existing...</option>
+              {campaigns.map((camp) => (
+                <option key={camp.campaign_id} value={camp.campaign_id}>
+                  {camp.campaignName || camp.productName || camp.campaign_id}
+                </option>
+              ))}
+            </select>
+          )}
+          {hasActiveCampaign && (
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              New Brief
+            </button>
+          )}
+        </div>
       </div>
 
       <form
@@ -333,6 +356,47 @@ export function CampaignBriefForm({
               <span>
                 Submit campaign details first to unlock <strong>Generate Content</strong>.
               </span>
+            </div>
+          )}
+
+          {canGenerate && hasEditableDrafts && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-900/60">
+              <div>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Existing drafts found on this campaign
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {generationMode === 'append'
+                    ? 'Follow-up posts will be added (#2, #3) without overwriting submitted or published posts.'
+                    : 'Unsubmitted Draft items on selected channels will be replaced; Approved/Scheduled/Published posts stay untouched.'}
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => onGenerationModeChange?.('append')}
+                  className={[
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    generationMode === 'append'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                  ].join(' ')}
+                >
+                  Add Follow-up Post
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onGenerationModeChange?.('replace_draft')}
+                  className={[
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    generationMode === 'replace_draft'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                  ].join(' ')}
+                >
+                  Replace Drafts
+                </button>
+              </div>
             </div>
           )}
 

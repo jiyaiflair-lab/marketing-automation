@@ -207,6 +207,7 @@ class GenerateContentRequest(BaseModel):
     channels: list[str] = Field(..., min_length=1)
     additional_instructions: str = ""
     idempotency_key: str = Field(..., min_length=8, max_length=128)
+    mode: Literal["append", "replace_draft"] = "append"
 
     @field_validator("channels")
     @classmethod
@@ -230,6 +231,12 @@ class GenerationStatusResponse(BaseModel):
 
 class RegenerateDraftRequest(BaseModel):
     additional_instructions: str | None = None
+
+
+class MoveContentCampaignRequest(BaseModel):
+    targetCampaignId: str | None = None
+    newCampaignName: str | None = Field(default=None, max_length=255)
+    updateTitlePrefix: bool = True
 
 
 class GenerateImageRequest(BaseModel):

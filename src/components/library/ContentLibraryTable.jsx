@@ -1,4 +1,4 @@
-import { CalendarPlus, ExternalLink, Eye, FolderOpen, Loader2, Pencil, RotateCw, Trash2 } from 'lucide-react'
+import { CalendarPlus, ExternalLink, Eye, FolderInput, FolderOpen, Loader2, Pencil, RotateCw, Trash2 } from 'lucide-react'
 import { formatDisplayDateTime } from '../../services/dateUtils'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
@@ -13,6 +13,7 @@ export function ContentLibraryTable({
   canManageLocked = true,
   onView,
   onEdit,
+  onMoveCampaign,
   onSchedule,
   onRetryPublish,
   onDelete,
@@ -169,6 +170,25 @@ export function ContentLibraryTable({
                     >
                       <Eye className="h-4 w-4" />
                     </button>
+                    {onMoveCampaign &&
+                      (canManageLocked ||
+                        ![
+                          'Pending Approval',
+                          'Approved',
+                          'Scheduled',
+                          'Publishing',
+                          'Published',
+                        ].includes(item.status)) && (
+                        <button
+                          type="button"
+                          onClick={() => onMoveCampaign(item)}
+                          aria-label={`Move ${item.title} to another campaign`}
+                          title="Move to Campaign"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
+                        >
+                          <FolderInput className="h-4 w-4" />
+                        </button>
+                      )}
                     {item.status !== 'Published' &&
                       (canManageLocked ||
                         !['Pending Approval', 'Approved', 'Scheduled', 'Publishing'].includes(

@@ -16,6 +16,7 @@ export function DraftWorkspace({
   canManageLocked = true,
   imageConfigured = true,
   generatingImageId = null,
+  onTitleChange,
   onTextChange,
   onRegenerate,
   onGenerateImage,
@@ -25,6 +26,36 @@ export function DraftWorkspace({
   onRequestUnlockForEdit,
 }) {
   const skeletonChannels = selectedChannels?.length ? selectedChannels : ['LinkedIn', 'Instagram']
+  const lockedStatuses = new Set([
+    'Pending Approval',
+    'Approved',
+    'Scheduled',
+    'Publishing',
+    'Published',
+  ])
+  const activeDrafts = drafts.filter((draft) => !lockedStatuses.has(draft.status))
+  const historyPosts = drafts.filter((draft) => lockedStatuses.has(draft.status))
+
+  const renderCard = (draft) => (
+    <DraftCard
+      key={draft.content_id}
+      draft={draft}
+      campaignName={campaignName}
+      isHighlighted={draft.content_id === highlightedContentId}
+      unlockedContentId={unlockedContentId}
+      canManageLocked={canManageLocked}
+      imageConfigured={imageConfigured}
+      isGeneratingImage={generatingImageId === draft.content_id}
+      onTitleChange={onTitleChange}
+      onTextChange={onTextChange}
+      onRegenerate={onRegenerate}
+      onGenerateImage={onGenerateImage}
+      onRemoveImage={onRemoveImage}
+      onSaveDraft={onSaveDraft}
+      onSubmitApproval={onSubmitApproval}
+      onRequestUnlockForEdit={onRequestUnlockForEdit}
+    />
+  )
 
   return (
     <section aria-label="Draft Workspace" className="space-y-4">
@@ -120,26 +151,40 @@ export function DraftWorkspace({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {drafts.map((draft) => (
-            <DraftCard
-              key={draft.content_id}
-              draft={draft}
-              campaignName={campaignName}
-              isHighlighted={draft.content_id === highlightedContentId}
-              unlockedContentId={unlockedContentId}
-              canManageLocked={canManageLocked}
-              imageConfigured={imageConfigured}
-              isGeneratingImage={generatingImageId === draft.content_id}
-              onTextChange={onTextChange}
-              onRegenerate={onRegenerate}
-              onGenerateImage={onGenerateImage}
-              onRemoveImage={onRemoveImage}
-              onSaveDraft={onSaveDraft}
-              onSubmitApproval={onSubmitApproval}
-              onRequestUnlockForEdit={onRequestUnlockForEdit}
-            />
-          ))}
+        <div className="space-y-6">
+          {activeDrafts.length > 0 ? (
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              {activeDrafts.map(renderCard)}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-300/90 bg-white/70 px-6 py-6 text-center dark:border-slate-800 dark:bg-slate-900/50">
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                All existing posts in this campaign are already submitted, scheduled, or published below.
+                Click <span className="font-semibold text-indigo-600 dark:text-indigo-400">Generate Content</span> above to create follow-up posts.
+              </p>
+            </div>
+          )}
+
+          {historyPosts.length > 0 && (
+            <div className="space-y-3 border-t border-slate-200/80 pt-5 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    Submitted, Scheduled &amp; Published Posts
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Preserved campaign posts — follow-up generations will not overwrite these.
+                  </p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {historyPosts.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                {historyPosts.map(renderCard)}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

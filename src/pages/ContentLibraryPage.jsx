@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import { ContentFilterBar } from '../components/library/ContentFilterBar'
 import { ContentLibraryTable } from '../components/library/ContentLibraryTable'
 import { ContentViewModal } from '../components/library/ContentViewModal'
+import { MoveCampaignModal } from '../components/library/MoveCampaignModal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { ScheduleModal } from '../components/ui/ScheduleModal'
 import { useAuth } from '../context/AuthContext'
@@ -11,8 +12,10 @@ import { useToast } from '../context/ToastContext'
 import { useContentStore } from '../hooks/useContentStore'
 import { useSettingsStore } from '../hooks/useSettingsStore'
 import {
+  fetchCampaignsFromBackend,
   fetchLinkedInStatus,
   getLinkedInAuthUrl,
+  moveContentCampaignOnBackend,
   publishContentToLinkedIn,
   revertContentToDraftOnBackend,
   scheduleContentOnBackend,
@@ -20,6 +23,7 @@ import {
 import {
   deleteContent,
   getCampaignById,
+  saveCampaign,
   setActiveCampaignId,
   upsertContent,
 } from '../services/contentStore'
@@ -32,7 +36,7 @@ export function ContentLibraryPage() {
   const navigate = useNavigate()
   const { isApprover, user } = useAuth()
   const { showToast } = useToast()
-  const { contents } = useContentStore()
+  const { contents, campaigns: storeCampaigns } = useContentStore()
   const { settings } = useSettingsStore()
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -42,6 +46,9 @@ export function ContentLibraryPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [editWarningTarget, setEditWarningTarget] = useState(null)
   const [scheduleTarget, setScheduleTarget] = useState(null)
+  const [moveTarget, setMoveTarget] = useState(null)
+  const [isMovingCampaign, setIsMovingCampaign] = useState(false)
+  const [backendCampaigns, setBackendCampaigns] = useState([])
   const [linkedinStatus, setLinkedinStatus] = useState(null)
   const [retryingId, setRetryingId] = useState(null)
 
@@ -49,7 +56,16 @@ export function ContentLibraryPage() {
     fetchLinkedInStatus()
       .then(setLinkedinStatus)
       .catch(() => {})
+    fetchCampaignsFromBackend()
+      .then((list) => {
+        if (!Array.isArray(list)) return
+        list.forEach((camp) => saveCampaign(camp))
+        setBackendCampaigns(list)
+      })
+      .catch(() => {})
   }, [])
+
+  const availableCampaigns = backendCampaigns.length > 0 ? backendCampaigns : storeCampaigns || []
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -227,6 +243,51 @@ export function ContentLibraryPage() {
     setDeleteTarget(null)
   }
 
+  const handleOpenMoveCampaign = (item) => {
+    setViewTarget(null)
+    setMoveTarget(item)
+  }
+
+  const handleConfirmMoveCampaign = async ({
+    targetCampaignId,
+    newCampaignName,
+    updateTitlePrefix,
+  }) => {
+    if (!moveTarget) return
+    setIsMovingCampaign(true)
+    try {
+      const updated = await moveContentCampaignOnBackend(moveTarget.content_id, {
+        targetCampaignId,
+        newCampaignName,
+        updateTitlePrefix,
+      })
+      upsertContent(updated, { syncBackend: false })
+      try {
+        const refreshedCampaigns = await fetchCampaignsFromBackend()
+        if (Array.isArray(refreshedCampaigns)) {
+          refreshedCampaigns.forEach((camp) => saveCampaign(camp))
+          setBackendCampaigns(refreshedCampaigns)
+        }
+      } catch {
+        // Keep existing campaign list if refresh fails
+      }
+      showToast({
+        title: 'Post moved to campaign',
+        description: `"${updated.title}" is now listed under "${updated.campaignName}".`,
+        type: 'success',
+      })
+      setMoveTarget(null)
+    } catch (error) {
+      showToast({
+        title: 'Could not move post',
+        description: error?.message || 'Unable to move post to the selected campaign.',
+        type: 'error',
+      })
+    } finally {
+      setIsMovingCampaign(false)
+    }
+  }
+
   const linkedCampaign = viewTarget ? getCampaignById(viewTarget.campaign_id) : null
 
   return (
@@ -266,6 +327,7 @@ export function ContentLibraryPage() {
         canManageLocked={isApprover}
         onView={setViewTarget}
         onEdit={handleRequestEdit}
+        onMoveCampaign={handleOpenMoveCampaign}
         onSchedule={isApprover ? setScheduleTarget : undefined}
         onRetryPublish={isApprover ? handleRetryPublish : undefined}
         onDelete={setDeleteTarget}
@@ -280,7 +342,16 @@ export function ContentLibraryPage() {
         canManageLocked={isApprover}
         onClose={() => setViewTarget(null)}
         onEdit={handleRequestEdit}
+        onMoveCampaign={handleOpenMoveCampaign}
         onRetryPublish={isApprover ? handleRetryPublish : undefined}
+      />
+
+      <MoveCampaignModal
+        content={moveTarget}
+        campaigns={availableCampaigns}
+        isMoving={isMovingCampaign}
+        onConfirm={handleConfirmMoveCampaign}
+        onClose={() => setMoveTarget(null)}
       />
 
       {isApprover && (

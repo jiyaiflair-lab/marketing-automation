@@ -17,6 +17,7 @@ from ..schemas import (
     GenerateImageRequest,
     GenerationStatusResponse,
     ImageConfigStatusResponse,
+    MoveContentCampaignRequest,
     RegenerateDraftRequest,
     ScheduleContentRequest,
 )
@@ -72,6 +73,7 @@ def process_generation_request(
     session_factory=SessionLocal,
     actor_id: str | None = None,
     actor_name: str | None = None,
+    mode: str = "append",
 ) -> None:
     """Background worker updating status Queued -> Processing -> Completed/Failed and persisting drafts."""
     db = session_factory()
@@ -99,13 +101,19 @@ def process_generation_request(
             else campaign.additional_instructions
         )
 
-        # Keep existing content_id per (campaign_id, platform) so Library links stay intact
         existing_items = (
             db.query(ContentItem)
             .filter(ContentItem.campaign_id == campaign.campaign_id)
             .all()
         )
-        existing_by_platform = {item.platform: item for item in existing_items}
+        existing_counts_by_platform: dict[str, int] = {}
+        draft_by_platform: dict[str, ContentItem] = {}
+        for item in existing_items:
+            existing_counts_by_platform[item.platform] = (
+                existing_counts_by_platform.get(item.platform, 0) + 1
+            )
+            if item.status == "Draft" and item.platform not in draft_by_platform:
+                draft_by_platform[item.platform] = item
 
         today_str = _display_date()
         now_dt_str = _display_datetime()
@@ -123,13 +131,15 @@ def process_generation_request(
                 additional_instructions=effective_instructions,
                 variation_index=0,
             )
-            title = build_content_title(campaign.campaign_name, campaign.product_name, channel)
-            prev = existing_by_platform.get(channel)
+            base_title = build_content_title(campaign.campaign_name, campaign.product_name, channel)
+            existing_count = existing_counts_by_platform.get(channel, 0)
+            prev = draft_by_platform.get(channel) if mode == "replace_draft" else None
             provider_note = f"Request {req.request_id} via {provider_name} ({model_name})"
 
             if prev:
                 prev.request_id = req.request_id
-                prev.title = title
+                if not prev.title:
+                    prev.title = base_title
                 prev.campaign_name = campaign.campaign_name
                 prev.date = today_str
                 prev.submitted_at = None
@@ -154,7 +164,7 @@ def process_generation_request(
                     *(prev.activity_history or []),
                     {
                         "id": f"act-{uuid.uuid4().hex[:8]}",
-                        "actor": "MarketFlow AI",
+                        "actor": actor_name or "MarketFlow AI",
                         "action": "Regenerated campaign draft",
                         "note": provider_note,
                         "createdAt": now_dt_str,
@@ -162,6 +172,9 @@ def process_generation_request(
                     },
                 ]
             else:
+                next_num = existing_count + 1
+                title = base_title if next_num == 1 else f"{base_title} #{next_num}"
+                existing_counts_by_platform[channel] = next_num
                 new_item = ContentItem(
                     content_id=f"cnt-{uuid.uuid4().hex[:8]}",
                     campaign_id=campaign.campaign_id,
@@ -185,7 +198,7 @@ def process_generation_request(
                     activity_history=[
                         {
                             "id": f"act-{uuid.uuid4().hex[:8]}",
-                            "actor": "MarketFlow AI",
+                            "actor": actor_name or "MarketFlow AI",
                             "action": "Generated draft",
                             "note": provider_note,
                             "createdAt": now_dt_str,
@@ -282,6 +295,7 @@ def trigger_content_generation(
         session_factory,
         current_user.user_id,
         current_user.name,
+        payload.mode,
     )
 
     return generation_to_response(new_req, [], duplicate=False)
@@ -824,6 +838,124 @@ def remove_post_image(
         db.commit()
         db.refresh(item)
 
+    return content_to_response(item)
+
+
+@router.post("/{content_id}/move-campaign", response_model=ContentItemResponse)
+def move_content_to_campaign(
+    content_id: str,
+    payload: MoveContentCampaignRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Moves a content item to another existing campaign (or a newly created campaign) without altering copy/status."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+
+    if current_user.role != "approver" and item.status in LOCKED_FOR_CREATOR_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Only an Approver can move posts while status is '{item.status}'.",
+        )
+
+    source_campaign = db.get(Campaign, item.campaign_id)
+    target_campaign: Campaign | None = None
+
+    clean_new_name = (payload.newCampaignName or "").strip()
+    clean_target_id = (payload.targetCampaignId or "").strip()
+
+    if clean_new_name:
+        target_campaign = Campaign(
+            campaign_id=f"cmp-{uuid.uuid4().hex[:8]}",
+            campaign_name=clean_new_name,
+            product_name=(source_campaign.product_name if source_campaign else clean_new_name),
+            product_description=(source_campaign.product_description if source_campaign else ""),
+            target_audience=(source_campaign.target_audience if source_campaign else ""),
+            objective=(source_campaign.objective if source_campaign else "Brand Awareness"),
+            key_messages=(source_campaign.key_messages if source_campaign else ""),
+            tone=(source_campaign.tone if source_campaign else "Professional"),
+            channels=(
+                list(source_campaign.channels)
+                if source_campaign and source_campaign.channels
+                else [item.platform]
+            ),
+            additional_instructions=(
+                source_campaign.additional_instructions if source_campaign else ""
+            ),
+            sheet_synced=True,
+            last_synced_at=datetime.now(timezone.utc).isoformat(),
+            created_by_id=current_user.user_id,
+            created_by_name=current_user.name,
+            assigned_approver_id=(
+                source_campaign.assigned_approver_id if source_campaign else None
+            ),
+            assigned_approver_name=(
+                source_campaign.assigned_approver_name if source_campaign else None
+            ),
+        )
+        db.add(target_campaign)
+        db.flush()
+    elif clean_target_id:
+        target_campaign = db.get(Campaign, clean_target_id)
+        if not target_campaign:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Target campaign '{clean_target_id}' was not found.",
+            )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose an existing target campaign or enter a new campaign name.",
+        )
+
+    if target_campaign.campaign_id == item.campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This post is already listed under the selected campaign.",
+        )
+
+    old_campaign_name = item.campaign_name
+    item.campaign_id = target_campaign.campaign_id
+    item.campaign_name = target_campaign.campaign_name
+
+    if payload.updateTitlePrefix and old_campaign_name and item.title.startswith(old_campaign_name):
+        item.title = f"{target_campaign.campaign_name}{item.title[len(old_campaign_name):]}"
+
+    # Unsubmitted drafts adopt the target campaign's assigned approver; in-flight/live items keep theirs
+    if item.status in ("Draft", "Changes Requested", "Rejected"):
+        item.assigned_approver_id = target_campaign.assigned_approver_id
+        item.assigned_approver_name = target_campaign.assigned_approver_name
+
+    # Keep Google Calendar event description synced if Scheduled
+    if item.status == "Scheduled" and item.google_event_id and item.scheduled_at:
+        try:
+            sync_scheduled_event_to_google(
+                db,
+                item,
+                item.scheduled_at,
+                item.scheduled_timezone or "UTC",
+            )
+        except Exception:
+            pass
+
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": current_user.name,
+            "action": "Moved campaign",
+            "note": f"From '{old_campaign_name}' to '{target_campaign.campaign_name}'",
+            "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    ]
+
+    db.commit()
+    db.refresh(item)
     return content_to_response(item)
 
 

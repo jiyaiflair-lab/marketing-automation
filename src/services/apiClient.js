@@ -107,6 +107,7 @@ export function triggerContentGeneration({
   channels,
   additional_instructions,
   idempotency_key,
+  mode = 'append',
 }) {
   return requestJson('/content/generate', {
     method: 'POST',
@@ -115,6 +116,7 @@ export function triggerContentGeneration({
       channels,
       additional_instructions: additional_instructions || '',
       idempotency_key,
+      mode,
     }),
   })
 }
@@ -131,6 +133,20 @@ export function upsertContentOnBackend(item) {
   return requestJson(`/content/${encodeURIComponent(item.content_id)}`, {
     method: 'PUT',
     body: JSON.stringify(item),
+  })
+}
+
+export function moveContentCampaignOnBackend(
+  contentId,
+  { targetCampaignId = null, newCampaignName = null, updateTitlePrefix = true } = {}
+) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/move-campaign`, {
+    method: 'POST',
+    body: JSON.stringify({
+      targetCampaignId: targetCampaignId || null,
+      newCampaignName: newCampaignName && newCampaignName.trim() ? newCampaignName.trim() : null,
+      updateTitlePrefix: Boolean(updateTitlePrefix),
+    }),
   })
 }
 
