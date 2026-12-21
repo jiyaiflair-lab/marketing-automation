@@ -395,6 +395,15 @@ export function CreateContentPage() {
       return
     }
 
+    if (hasUnsyncedChanges) {
+      showToast({
+        title: 'Re-submit campaign details first',
+        description: 'Your brief has unsaved changes. Click Re-submit Campaign Details before generating.',
+        type: 'error',
+      })
+      return
+    }
+
     if (isGenerating || isSubmitting) return
 
     const validationErrors = validateBrief(brief)

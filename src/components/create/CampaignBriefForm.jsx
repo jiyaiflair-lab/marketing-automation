@@ -64,7 +64,8 @@ export function CampaignBriefForm({
   onReset,
 }) {
   const isBusy = isSubmitting || isGenerating
-  const canGenerate = Boolean(brief.sheetSynced)
+  const needsResubmit = Boolean(brief.sheetSynced && hasUnsyncedChanges)
+  const canGenerate = Boolean(brief.sheetSynced) && !hasUnsyncedChanges
 
   return (
     <section className="rounded-2xl border border-slate-200/85 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 dark:border-white/[0.08] dark:bg-[#0F1625]">
@@ -351,10 +352,34 @@ export function CampaignBriefForm({
         {/* Actions */}
         <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-white/[0.07]">
           {!canGenerate && (
-            <div className="flex items-center gap-2 rounded-xl border border-indigo-200/70 bg-indigo-50/70 px-3.5 py-2.5 text-xs font-medium text-indigo-800 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-200">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <div
+              className={[
+                'flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium',
+                needsResubmit
+                  ? 'border-amber-200/80 bg-amber-50/80 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                  : 'border-indigo-200/70 bg-indigo-50/70 text-indigo-800 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-200',
+              ].join(' ')}
+            >
+              <Lock
+                className={[
+                  'h-3.5 w-3.5 shrink-0',
+                  needsResubmit
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-indigo-600 dark:text-indigo-400',
+                ].join(' ')}
+              />
               <span>
-                Submit campaign details first to unlock <strong>Generate Content</strong>.
+                {needsResubmit ? (
+                  <>
+                    Campaign details were modified — click{' '}
+                    <strong>Re-submit Campaign Details</strong> to sync your changes and unlock{' '}
+                    <strong>Generate Content</strong>.
+                  </>
+                ) : (
+                  <>
+                    Submit campaign details first to unlock <strong>Generate Content</strong>.
+                  </>
+                )}
               </span>
             </div>
           )}
@@ -435,9 +460,11 @@ export function CampaignBriefForm({
                 type="submit"
                 disabled={!canGenerate || isBusy}
                 title={
-                  !canGenerate
-                    ? 'Submit campaign details first to enable content generation'
-                    : undefined
+                  needsResubmit
+                    ? 'Click Re-submit Campaign Details to sync your changes before generating'
+                    : !canGenerate
+                      ? 'Submit campaign details first to enable content generation'
+                      : undefined
                 }
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-500/25 transition-all hover:from-indigo-500 hover:to-violet-500 focus:ring-2 focus:ring-indigo-500/30 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               >
