@@ -169,6 +169,21 @@ export function CalendarEntryModal({
             </div>
           </div>
 
+          {entry.imageUrl && (
+            <div>
+              <span className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Attached Visual
+              </span>
+              <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60">
+                <img
+                  src={entry.imageUrl}
+                  alt={`${entry.platform} visual`}
+                  className="max-h-64 w-full object-contain"
+                />
+              </div>
+            </div>
+          )}
+
           {isLinkedIn && isPublished && (
             <div className="flex flex-col gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
               <div className="flex items-start gap-2">

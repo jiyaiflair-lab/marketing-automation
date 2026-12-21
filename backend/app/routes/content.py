@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..config import GENERATION_DELAY_SECONDS
 from ..database import SessionLocal, get_db
 from ..models import Campaign, ContentItem, GenerationRequest, User
@@ -13,7 +14,9 @@ from ..schemas import (
     ContentItemPayload,
     ContentItemResponse,
     GenerateContentRequest,
+    GenerateImageRequest,
     GenerationStatusResponse,
+    ImageConfigStatusResponse,
     RegenerateDraftRequest,
     ScheduleContentRequest,
 )
@@ -24,6 +27,17 @@ from ..services.google_calendar import (
     GoogleTokenRevokedError,
     delete_google_event_for_content,
     sync_scheduled_event_to_google,
+)
+from ..services.image_generator import (
+    ImageGenerationError,
+    ImageGenerationNotConfiguredError,
+    build_image_prompt,
+    delete_media_file,
+    generate_image_bytes,
+    get_channel_dimensions,
+    get_image_mode,
+    is_cloudflare_image_configured,
+    save_generated_image,
 )
 from ..services.linkedin import (
     LinkedInPublishError,
@@ -293,6 +307,15 @@ def get_generation_status(
         else []
     )
     return generation_to_response(req, results, duplicate=False)
+
+
+@router.get("/image-config", response_model=ImageConfigStatusResponse)
+def get_image_generation_config(_: User = Depends(get_current_user)):
+    return ImageConfigStatusResponse(
+        configured=is_cloudflare_image_configured(),
+        model=config.CLOUDFLARE_IMAGE_MODEL,
+        mode=get_image_mode(),
+    )
 
 
 @router.get("", response_model=list[ContentItemResponse])
@@ -679,9 +702,128 @@ def delete_content_item(
             detail=f"Creators cannot delete content while status is '{item.status}'.",
         )
     delete_google_event_for_content(db, item)
+    delete_media_file(item.image_url)
     db.delete(item)
     db.commit()
     return None
+
+
+@router.post("/{content_id}/generate-image", response_model=ContentItemResponse)
+def generate_post_image(
+    content_id: str,
+    payload: GenerateImageRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Generates and attaches an AI image for a content item via Cloudflare Workers AI."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+    if item.status == "Published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Published posts cannot be modified.",
+        )
+    if current_user.role != "approver" and item.status in LOCKED_FOR_CREATOR_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Creators cannot modify images while status is '{item.status}'.",
+        )
+
+    campaign = db.get(Campaign, item.campaign_id)
+    prompt = build_image_prompt(
+        item,
+        campaign,
+        custom_prompt=payload.prompt if payload else None,
+        style=payload.style if payload else "",
+    )
+    width, height = get_channel_dimensions(
+        item.platform,
+        payload.aspectRatio if payload else None,
+    )
+
+    try:
+        image_bytes, mime_type = generate_image_bytes(prompt, width=width, height=height)
+    except ImageGenerationNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except ImageGenerationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    old_image_url = item.image_url
+    new_image_url = save_generated_image(item.content_id, image_bytes, mime_type)
+    delete_media_file(old_image_url)
+
+    item.image_url = new_image_url
+    item.image_prompt = prompt
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": current_user.name,
+            "action": "Generated post image",
+            "note": prompt[:140],
+            "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    ]
+
+    db.commit()
+    db.refresh(item)
+    return content_to_response(item)
+
+
+@router.delete("/{content_id}/image", response_model=ContentItemResponse)
+def remove_post_image(
+    content_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Removes an attached image from a content item."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+    if item.status == "Published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Published posts cannot be modified.",
+        )
+    if current_user.role != "approver" and item.status in LOCKED_FOR_CREATOR_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Creators cannot remove images while status is '{item.status}'.",
+        )
+
+    if item.image_url:
+        delete_media_file(item.image_url)
+        item.image_url = None
+        item.image_prompt = None
+        item.activity_history = [
+            *(item.activity_history or []),
+            {
+                "id": f"act-{uuid.uuid4().hex[:8]}",
+                "actor": current_user.name,
+                "action": "Removed post image",
+                "note": "",
+                "createdAt": _display_datetime(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        ]
+        db.commit()
+        db.refresh(item)
+
+    return content_to_response(item)
 
 
 @router.post("/{content_id}/publish-linkedin", response_model=ContentItemResponse)

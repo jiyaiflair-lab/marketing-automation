@@ -280,6 +280,26 @@ export function ReviewPanel({
             />
           </section>
 
+          {item.imageUrl && (
+            <section>
+              <span className="mb-2 block text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Attached Post Image
+              </span>
+              <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/50">
+                <img
+                  src={item.imageUrl}
+                  alt={`${item.platform} attached visual`}
+                  className="max-h-72 w-full object-contain"
+                />
+                {item.imagePrompt && (
+                  <p className="border-t border-slate-200/70 px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    Prompt: {item.imagePrompt}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* Reviewer Comments */}
           <section>
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">

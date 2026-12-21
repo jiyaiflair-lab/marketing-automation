@@ -14,8 +14,12 @@ export function DraftWorkspace({
   highlightedContentId,
   unlockedContentId,
   canManageLocked = true,
+  imageConfigured = true,
+  generatingImageId = null,
   onTextChange,
   onRegenerate,
+  onGenerateImage,
+  onRemoveImage,
   onSaveDraft,
   onSubmitApproval,
   onRequestUnlockForEdit,
@@ -125,8 +129,12 @@ export function DraftWorkspace({
               isHighlighted={draft.content_id === highlightedContentId}
               unlockedContentId={unlockedContentId}
               canManageLocked={canManageLocked}
+              imageConfigured={imageConfigured}
+              isGeneratingImage={generatingImageId === draft.content_id}
               onTextChange={onTextChange}
               onRegenerate={onRegenerate}
+              onGenerateImage={onGenerateImage}
+              onRemoveImage={onRemoveImage}
               onSaveDraft={onSaveDraft}
               onSubmitApproval={onSubmitApproval}
               onRequestUnlockForEdit={onRequestUnlockForEdit}

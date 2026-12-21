@@ -53,6 +53,17 @@ AUTH_SECRET_KEY = os.getenv(
 ).strip()
 AUTH_TOKEN_EXPIRE_HOURS = max(1, int(os.getenv("AUTH_TOKEN_EXPIRE_HOURS", "168")))
 
+# Cloudflare Workers AI (Text-to-Image)
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+CLOUDFLARE_IMAGE_MODEL = os.getenv(
+    "CLOUDFLARE_IMAGE_MODEL",
+    "@cf/black-forest-labs/flux-1-schnell",
+).strip()
+CLOUDFLARE_WORKER_URL = os.getenv("CLOUDFLARE_WORKER_URL", "").strip()
+IMAGE_TIMEOUT_SECONDS = float(os.getenv("IMAGE_TIMEOUT_SECONDS", "60"))
+MEDIA_DIR = BASE_DIR / "media" / "generated"
+
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").strip().rstrip("/")
 
 FRONTEND_ORIGINS = [

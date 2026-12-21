@@ -10,7 +10,10 @@ import {
   fetchActiveApprovers,
   fetchCampaignDetailFromBackend,
   fetchGenerationStatus,
+  fetchImageConfig,
+  generatePostImageOnBackend,
   regenerateContentOnBackend,
+  removePostImageOnBackend,
   revertContentToDraftOnBackend,
   saveCampaignToBackend,
   triggerContentGeneration,
@@ -77,6 +80,8 @@ export function CreateContentPage() {
   const [regenerateTarget, setRegenerateTarget] = useState(null)
   const [unlockEditTarget, setUnlockEditTarget] = useState(null)
   const [unlockedContentId, setUnlockedContentId] = useState(null)
+  const [imageConfig, setImageConfig] = useState({ configured: true })
+  const [generatingImageId, setGeneratingImageId] = useState(null)
 
   const idempotencyKeyRef = useRef(createId('idem'))
   const pollTimerRef = useRef(null)
@@ -93,6 +98,9 @@ export function CreateContentPage() {
   useEffect(() => {
     fetchActiveApprovers()
       .then((list) => setApprovers(Array.isArray(list) ? list : []))
+      .catch(() => {})
+    fetchImageConfig()
+      .then(setImageConfig)
       .catch(() => {})
   }, [])
 
@@ -595,6 +603,54 @@ export function CreateContentPage() {
     }
   }
 
+  const handleGenerateImage = async (draft, options) => {
+    setGeneratingImageId(draft.content_id)
+    try {
+      const updated = await generatePostImageOnBackend(draft.content_id, options)
+      upsertContent(updated, { syncBackend: false })
+      setDrafts((prev) =>
+        prev.map((item) => (item.content_id === updated.content_id ? updated : item))
+      )
+      showToast({
+        title: 'Post image generated',
+        description: `Created visual for ${updated.platform} via Cloudflare Workers AI.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Image generation failed',
+        description: error?.message || 'Unable to generate image.',
+        type: 'error',
+      })
+    } finally {
+      setGeneratingImageId(null)
+    }
+  }
+
+  const handleRemoveImage = async (draft) => {
+    setGeneratingImageId(draft.content_id)
+    try {
+      const updated = await removePostImageOnBackend(draft.content_id)
+      upsertContent(updated, { syncBackend: false })
+      setDrafts((prev) =>
+        prev.map((item) => (item.content_id === updated.content_id ? updated : item))
+      )
+      showToast({
+        title: 'Image removed',
+        description: `${updated.platform} draft returned to text-only.`,
+        type: 'info',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Could not remove image',
+        description: error?.message || 'Unable to remove attached image.',
+        type: 'error',
+      })
+    } finally {
+      setGeneratingImageId(null)
+    }
+  }
+
   return (
     <div className="space-y-8">
       <CampaignBriefForm
@@ -624,8 +680,12 @@ export function CreateContentPage() {
         highlightedContentId={urlContentId}
         unlockedContentId={unlockedContentId}
         canManageLocked={isApprover}
+        imageConfigured={imageConfig?.configured !== false}
+        generatingImageId={generatingImageId}
         onTextChange={handleDraftTextChange}
         onRegenerate={handleRequestRegenerate}
+        onGenerateImage={handleGenerateImage}
+        onRemoveImage={handleRemoveImage}
         onSaveDraft={handleSaveDraftCard}
         onSubmitApproval={handleSubmitForApproval}
         onRequestUnlockForEdit={setUnlockEditTarget}

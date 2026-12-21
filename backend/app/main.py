@@ -1,8 +1,9 @@
 import asyncio
 from contextlib import asynccontextmanager
 import logging
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from .routes.campaigns import router as campaigns_router
 from .routes.content import router as content_router
 from .routes.google_calendar import router as google_calendar_router
 from .routes.linkedin import router as linkedin_router
+from .services.image_generator import read_media_file
 from .services.linkedin import publish_due_linkedin_posts
 
 logger = logging.getLogger(__name__)
@@ -75,6 +77,19 @@ app.add_middleware(
 def health_check(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
     return {"status": "ok", "database": "connected"}
+
+
+@app.get("/api/media/{filename}", tags=["media"])
+def serve_generated_media(filename: str):
+    loaded = read_media_file(filename)
+    if not loaded:
+        raise HTTPException(status_code=404, detail="Media file not found.")
+    data, mime_type = loaded
+    return Response(
+        content=data,
+        media_type=mime_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 app.include_router(auth_router)

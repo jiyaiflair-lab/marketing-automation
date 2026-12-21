@@ -99,6 +99,26 @@ export function ContentViewModal({
             </div>
           </div>
 
+          {content.imageUrl && (
+            <div>
+              <span className="mb-2 block text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Attached Visual
+              </span>
+              <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/60">
+                <img
+                  src={content.imageUrl}
+                  alt={`${content.platform} attached visual`}
+                  className="max-h-72 w-full object-contain"
+                />
+                {content.imagePrompt && (
+                  <p className="border-t border-slate-200/70 px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    Prompt: {content.imagePrompt}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           {content.platform === 'LinkedIn' && content.status === 'Published' && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
               <div className="flex items-center gap-2">

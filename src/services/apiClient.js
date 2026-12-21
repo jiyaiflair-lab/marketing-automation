@@ -143,6 +143,27 @@ export function regenerateContentOnBackend(contentId, additionalInstructions) {
   })
 }
 
+export function fetchImageConfig() {
+  return requestJson('/content/image-config')
+}
+
+export function generatePostImageOnBackend(contentId, { prompt = null, style = '', aspectRatio = null } = {}) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/generate-image`, {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt: prompt && prompt.trim() ? prompt.trim() : null,
+      style: style || '',
+      aspectRatio: aspectRatio || null,
+    }),
+  })
+}
+
+export function removePostImageOnBackend(contentId) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/image`, {
+    method: 'DELETE',
+  })
+}
+
 export function deleteContentOnBackend(contentId) {
   return requestJson(`/content/${encodeURIComponent(contentId)}`, {
     method: 'DELETE',

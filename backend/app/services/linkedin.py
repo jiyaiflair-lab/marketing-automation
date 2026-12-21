@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..models import ContentItem, LinkedInConnection, OAuthState
+from .image_generator import read_media_file
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ LINKEDIN_AUTH_URL = "https://www.linkedin.com/oauth/v2/authorization"
 LINKEDIN_TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken"
 LINKEDIN_USERINFO_URL = "https://api.linkedin.com/v2/userinfo"
 LINKEDIN_ME_URL = "https://api.linkedin.com/v2/me"
+LINKEDIN_ASSETS_URL = "https://api.linkedin.com/v2/assets?action=registerUpload"
 LINKEDIN_UGC_POSTS_URL = "https://api.linkedin.com/v2/ugcPosts"
 
 LINKEDIN_SCOPES = "openid profile email w_member_social"
@@ -275,8 +277,74 @@ def disconnect_linkedin(db: Session) -> None:
     db.commit()
 
 
-def publish_text_post_to_linkedin(db: Session, text: str) -> tuple[str, str]:
-    """Publishes a text-only post to the connected user's personal LinkedIn profile."""
+def _upload_linkedin_image(
+    client: httpx.Client,
+    *,
+    token: str,
+    member_id: str,
+    image_bytes: bytes,
+    mime_type: str,
+) -> str:
+    """Registers a LinkedIn image upload, uploads binary bytes, and returns the asset URN."""
+    reg_payload = {
+        "registerUploadRequest": {
+            "recipes": ["urn:li:digitalmediaRecipe:feedshare-image"],
+            "owner": f"urn:li:person:{member_id}",
+            "serviceRelationships": [
+                {
+                    "relationshipType": "OWNER",
+                    "identifier": "urn:li:userGeneratedContent",
+                }
+            ],
+        }
+    }
+    reg_resp = client.post(
+        LINKEDIN_ASSETS_URL,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Restli-Protocol-Version": "2.0.0",
+            "Content-Type": "application/json",
+        },
+        json=reg_payload,
+    )
+    if reg_resp.status_code == 401:
+        raise LinkedInTokenExpiredError(
+            "LinkedIn access expired or was revoked. Please reconnect your LinkedIn account."
+        )
+    if reg_resp.status_code >= 400:
+        raise LinkedInPublishError(
+            f"LinkedIn image upload registration failed (HTTP {reg_resp.status_code})."
+        )
+
+    reg_data = reg_resp.json().get("value") or {}
+    asset_urn = str(reg_data.get("asset") or "").strip()
+    upload_mech = (reg_data.get("uploadMechanism") or {}).get(
+        "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"
+    ) or {}
+    upload_url = str(upload_mech.get("uploadUrl") or "").strip()
+
+    if not asset_urn or not upload_url:
+        raise LinkedInPublishError("LinkedIn did not return an image upload URL.")
+
+    put_resp = client.put(
+        upload_url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": mime_type or "image/png",
+        },
+        content=image_bytes,
+    )
+    if put_resp.status_code >= 400:
+        raise LinkedInPublishError(
+            f"LinkedIn image upload failed (HTTP {put_resp.status_code})."
+        )
+    return asset_urn
+
+
+def publish_text_post_to_linkedin(
+    db: Session, text: str, *, image_url: str | None = None
+) -> tuple[str, str]:
+    """Publishes a text (or text + image) post to the connected user's personal LinkedIn profile."""
     clean_text = (text or "").strip()
     if not clean_text:
         raise LinkedInPublishError("Post content is empty and cannot be published to LinkedIn.")
@@ -298,19 +366,45 @@ def publish_text_post_to_linkedin(db: Session, text: str) -> tuple[str, str]:
             "LinkedIn profile ID is missing. Please reconnect your LinkedIn account."
         )
 
-    payload = {
-        "author": f"urn:li:person:{conn.member_id}",
-        "lifecycleState": "PUBLISHED",
-        "specificContent": {
-            "com.linkedin.ugc.ShareContent": {
-                "shareCommentary": {"text": clean_text},
-                "shareMediaCategory": "NONE",
-            }
-        },
-        "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"},
-    }
+    media_data = None
+    if image_url:
+        media_data = read_media_file(image_url)
+        if not media_data:
+            raise LinkedInPublishError(
+                "Attached post image could not be found. Regenerate or remove the image and retry."
+            )
 
-    with httpx.Client(timeout=20.0) as client:
+    with httpx.Client(timeout=30.0) as client:
+        share_content: dict = {
+            "shareCommentary": {"text": clean_text},
+            "shareMediaCategory": "NONE",
+        }
+        if media_data:
+            image_bytes, mime_type = media_data
+            asset_urn = _upload_linkedin_image(
+                client,
+                token=token,
+                member_id=conn.member_id,
+                image_bytes=image_bytes,
+                mime_type=mime_type,
+            )
+            share_content["shareMediaCategory"] = "IMAGE"
+            share_content["media"] = [
+                {
+                    "status": "READY",
+                    "media": asset_urn,
+                }
+            ]
+
+        payload = {
+            "author": f"urn:li:person:{conn.member_id}",
+            "lifecycleState": "PUBLISHED",
+            "specificContent": {
+                "com.linkedin.ugc.ShareContent": share_content,
+            },
+            "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"},
+        }
+
         resp = client.post(
             LINKEDIN_UGC_POSTS_URL,
             headers={
@@ -405,7 +499,9 @@ def publish_content_item_to_linkedin(
     now_display = _display_datetime()
     now_iso = datetime.now(timezone.utc).isoformat()
     try:
-        post_id, post_url = publish_text_post_to_linkedin(db, item.text)
+        post_id, post_url = publish_text_post_to_linkedin(
+            db, item.text, image_url=item.image_url
+        )
         item.status = "Published"
         item.linkedin_post_id = post_id or f"urn:li:share:published-{uuid.uuid4().hex[:8]}"
         item.linkedin_post_url = post_url or None

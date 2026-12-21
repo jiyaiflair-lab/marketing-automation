@@ -152,6 +152,8 @@ class ContentItemPayload(BaseModel):
     linkedinPostUrl: str | None = None
     publishedAt: str | None = None
     publishError: str | None = None
+    imageUrl: str | None = None
+    imagePrompt: str | None = None
     status: str = "Draft"
     text: str = ""
     generatedText: str = ""
@@ -179,6 +181,8 @@ class ContentItemResponse(BaseModel):
     linkedinPostUrl: str | None = None
     publishedAt: str | None = None
     publishError: str | None = None
+    imageUrl: str | None = None
+    imagePrompt: str | None = None
     status: str
     text: str
     generatedText: str
@@ -226,6 +230,18 @@ class GenerationStatusResponse(BaseModel):
 
 class RegenerateDraftRequest(BaseModel):
     additional_instructions: str | None = None
+
+
+class GenerateImageRequest(BaseModel):
+    prompt: str | None = Field(default=None, max_length=1500)
+    style: str = Field(default="", max_length=120)
+    aspectRatio: Literal["landscape", "square", "portrait"] | None = None
+
+
+class ImageConfigStatusResponse(BaseModel):
+    configured: bool
+    model: str
+    mode: str
 
 
 class ApprovalSummaryCounts(BaseModel):

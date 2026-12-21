@@ -69,6 +69,8 @@ def content_to_response(model: ContentItem) -> ContentItemResponse:
         linkedinPostUrl=model.linkedin_post_url,
         publishedAt=model.published_at,
         publishError=model.publish_error,
+        imageUrl=model.image_url,
+        imagePrompt=model.image_prompt,
         status=model.status,
         text=model.text,
         generatedText=model.generated_text,

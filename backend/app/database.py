@@ -129,3 +129,13 @@ def init_db():
                     "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS assigned_approver_name VARCHAR(120)"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(500)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS image_prompt TEXT"
+                )
+            )

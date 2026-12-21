@@ -1,8 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Edit3, MessageSquareWarning, RefreshCw, Save, Send } from 'lucide-react'
+import {
+  Check,
+  Edit3,
+  ImagePlus,
+  Loader2,
+  MessageSquareWarning,
+  RefreshCw,
+  Save,
+  Send,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
 import { PLATFORM_CHAR_GUIDANCE } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
+
+const IMAGE_STYLES = [
+  '',
+  'Modern SaaS Editorial',
+  'Clean Minimalist Studio',
+  'Warm Lifestyle Photography',
+  '3D Isometric Abstract',
+]
 
 /**
  * Individual channel draft card in the Draft Workspace.
@@ -13,8 +32,12 @@ export function DraftCard({
   isHighlighted,
   unlockedContentId,
   canManageLocked = true,
+  imageConfigured = true,
+  isGeneratingImage = false,
   onTextChange,
   onRegenerate,
+  onGenerateImage,
+  onRemoveImage,
   onSaveDraft,
   onSubmitApproval,
   onRequestUnlockForEdit,
@@ -29,8 +52,16 @@ export function DraftCard({
   const canUnlock =
     (draft.status === 'Approved' || draft.status === 'Scheduled') && canManageLocked
   const [isEditing, setIsEditing] = useState(isHighlighted && !isLockedStatus)
+  const [imagePromptOpen, setImagePromptOpen] = useState(false)
+  const [customPrompt, setCustomPrompt] = useState(draft.imagePrompt || '')
+  const [imageStyle, setImageStyle] = useState('')
+  const [aspectRatio, setAspectRatio] = useState('')
   const textareaRef = useRef(null)
   const cardRef = useRef(null)
+
+  useEffect(() => {
+    setCustomPrompt(draft.imagePrompt || '')
+  }, [draft.imagePrompt])
 
   useEffect(() => {
     if (isHighlighted) {
@@ -181,6 +212,131 @@ export function DraftCard({
             </span>
           )}
         </div>
+      </div>
+
+      {/* Post Visual / Image Section */}
+      <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-950/40">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <ImagePlus className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            Post Visual (Cloudflare AI)
+          </span>
+
+          {!isLockedStatus && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setImagePromptOpen((prev) => !prev)}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                {imagePromptOpen ? 'Hide Prompt' : 'Customize Prompt'}
+              </button>
+              <button
+                type="button"
+                disabled={isGeneratingImage || !imageConfigured}
+                onClick={() =>
+                  onGenerateImage?.(draft, {
+                    prompt: customPrompt,
+                    style: imageStyle,
+                    aspectRatio,
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {isGeneratingImage ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                {isGeneratingImage
+                  ? 'Generating...'
+                  : draft.imageUrl
+                    ? 'Regenerate Image'
+                    : 'Generate Image'}
+              </button>
+              {draft.imageUrl && (
+                <button
+                  type="button"
+                  disabled={isGeneratingImage}
+                  onClick={() => onRemoveImage?.(draft)}
+                  aria-label="Remove post image"
+                  title="Remove image"
+                  className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {!imageConfigured && !isLockedStatus && (
+          <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+            Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (or CLOUDFLARE_WORKER_URL) in
+            backend/.env to enable AI image generation.
+          </p>
+        )}
+
+        {imagePromptOpen && !isLockedStatus && (
+          <div className="mt-3 space-y-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+            <textarea
+              rows={2}
+              value={customPrompt}
+              onChange={(e) => setCustomPrompt(e.target.value)}
+              placeholder="Optional custom visual prompt (leave blank to auto-generate from campaign brief & post text)..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <select
+                aria-label="Image visual style"
+                value={imageStyle}
+                onChange={(e) => setImageStyle(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                {IMAGE_STYLES.map((st) => (
+                  <option key={st || 'default'} value={st}>
+                    {st ? `Style: ${st}` : 'Style: Auto'}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Image aspect ratio"
+                value={aspectRatio}
+                onChange={(e) => setAspectRatio(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <option value="">Size: Auto ({draft.platform === 'Instagram' ? 'Square' : 'Landscape'})</option>
+                <option value="landscape">Size: Landscape (4:3)</option>
+                <option value="square">Size: Square (1:1)</option>
+                <option value="portrait">Size: Portrait (3:4)</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {isGeneratingImage ? (
+          <div className="mt-3 flex h-36 items-center justify-center rounded-xl border border-dashed border-indigo-300 bg-indigo-50/40 text-xs font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            Creating image with Cloudflare Workers AI...
+          </div>
+        ) : draft.imageUrl ? (
+          <div className="mt-3 overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <img
+              src={draft.imageUrl}
+              alt={`${draft.platform} generated visual`}
+              className="max-h-64 w-full object-cover"
+            />
+            {draft.imagePrompt && (
+              <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500 line-clamp-2 dark:border-slate-800 dark:text-slate-400">
+                Prompt: {draft.imagePrompt}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+            No image attached — this post will publish as text-only unless you generate a visual.
+          </p>
+        )}
       </div>
 
       {/* Card Actions */}

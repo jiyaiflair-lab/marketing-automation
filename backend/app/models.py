@@ -110,6 +110,8 @@ class ContentItem(Base):
     linkedin_post_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     published_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     publish_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    image_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="Draft")
     text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     generated_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
