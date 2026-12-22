@@ -305,23 +305,26 @@ export function saveGeneratedCampaignDrafts(brief, generatedItems) {
 /**
  * Submits or resubmits a draft for approval (Draft / Changes Requested -> Pending Approval).
  */
-export function submitContentForApproval(draft, actor = 'Maya Lin') {
+export function submitContentForApproval(draft, actor = 'Maya Lin', { syncBackend = true } = {}) {
   const isResubmit = draft.status === 'Changes Requested'
   const today = formatDisplayDate()
-  return upsertContent({
-    ...draft,
-    date: today,
-    submittedAt: today,
-    scheduledAt: null,
-    status: 'Pending Approval',
-    activityHistory: [
-      ...(draft.activityHistory || []),
-      createActivity(
-        actor,
-        isResubmit ? 'Resubmitted for approval' : 'Submitted for approval'
-      ),
-    ],
-  })
+  return upsertContent(
+    {
+      ...draft,
+      date: today,
+      submittedAt: today,
+      scheduledAt: null,
+      status: 'Pending Approval',
+      activityHistory: [
+        ...(draft.activityHistory || []),
+        createActivity(
+          actor,
+          isResubmit ? 'Resubmitted for approval' : 'Submitted for approval'
+        ),
+      ],
+    },
+    { syncBackend }
+  )
 }
 
 /**

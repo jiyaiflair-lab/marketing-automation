@@ -374,7 +374,7 @@ def upsert_content_item(
             detail=f"Campaign '{payload.campaign_id}' was not found.",
         )
 
-    existing = db.get(ContentItem, content_id)
+    existing = db.get(ContentItem, content_id, with_for_update=True)
     prev_status = existing.status if existing else None
     if current_user.role != "approver":
         if payload.status in APPROVER_ONLY_TARGET_STATUSES:

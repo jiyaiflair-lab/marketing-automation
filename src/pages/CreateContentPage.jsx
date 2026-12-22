@@ -605,15 +605,18 @@ export function CreateContentPage() {
 
   const handleSaveDraftCard = async (draft) => {
     const campaignTitle = brief.campaignName?.trim() || draft.campaignName
-    const localSaved = upsertContent({
-      ...draft,
-      campaignName: campaignTitle,
-      title:
-        draft.title?.trim() ||
-        buildContentTitle({ campaignName: campaignTitle }, draft.platform),
-      status: 'Draft',
-      isEdited: draft.text !== (draft.generatedText ?? ''),
-    })
+    const localSaved = upsertContent(
+      {
+        ...draft,
+        campaignName: campaignTitle,
+        title:
+          draft.title?.trim() ||
+          buildContentTitle({ campaignName: campaignTitle }, draft.platform),
+        status: 'Draft',
+        isEdited: draft.text !== (draft.generatedText ?? ''),
+      },
+      { syncBackend: false }
+    )
 
     setDrafts((prev) =>
       prev.map((item) => (item.content_id === localSaved.content_id ? localSaved : item))
@@ -652,7 +655,8 @@ export function CreateContentPage() {
         assignedApproverId: brief.assignedApproverId || draft.assignedApproverId || null,
         isEdited: draft.text !== (draft.generatedText ?? ''),
       },
-      user?.name || 'Creator'
+      user?.name || 'Creator',
+      { syncBackend: false }
     )
 
     try {
