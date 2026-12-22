@@ -15,6 +15,7 @@ import {
   fetchCampaignsFromBackend,
   fetchLinkedInStatus,
   getLinkedInAuthUrl,
+  markContentPublished,
   moveContentCampaignOnBackend,
   publishContentToLinkedIn,
   revertContentToDraftOnBackend,
@@ -42,6 +43,7 @@ export function ContentLibraryPage() {
   const { settings } = useSettingsStore()
 
   const urlSearch = searchParams.get('search') || ''
+  const urlContentId = searchParams.get('contentId') || ''
   const [searchQuery, setSearchQuery] = useState(urlSearch)
   const [platformFilter, setPlatformFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
@@ -51,6 +53,14 @@ export function ContentLibraryPage() {
       setSearchQuery(urlSearch)
     }
   }, [urlSearch])
+
+  useEffect(() => {
+    if (!urlContentId || contents.length === 0) return
+    const target = contents.find((item) => item.content_id === urlContentId)
+    if (target) {
+      setViewTarget(target)
+    }
+  }, [urlContentId, contents])
   const [viewTarget, setViewTarget] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [editWarningTarget, setEditWarningTarget] = useState(null)
@@ -261,6 +271,28 @@ export function ContentLibraryPage() {
     }
   }
 
+  const handleMarkPublished = async (item, { postUrl = '', note = '' } = {}) => {
+    setRetryingId(item.content_id)
+    try {
+      const updated = await markContentPublished(item.content_id, { postUrl, note })
+      upsertContent(updated, { syncBackend: false })
+      setViewTarget((prev) => (prev?.content_id === updated.content_id ? updated : prev))
+      showToast({
+        title: 'Marked as Published',
+        description: `"${updated.title}" marked as published on ${updated.platform}.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Could not mark as published',
+        description: error?.message || 'Unable to update post status.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
   const handleCreateNew = () => {
     setActiveCampaignId(null)
     navigate('/create')
@@ -364,6 +396,7 @@ export function ContentLibraryPage() {
         onMoveCampaign={handleOpenMoveCampaign}
         onSchedule={isApprover ? setScheduleTarget : undefined}
         onRetryPublish={isApprover ? handleRetryPublish : undefined}
+        onMarkPublished={isApprover ? handleMarkPublished : undefined}
         onDelete={setDeleteTarget}
         onClearFilters={handleClearFilters}
         onCreateNew={handleCreateNew}
@@ -374,12 +407,14 @@ export function ContentLibraryPage() {
         campaign={linkedCampaign}
         retrying={Boolean(viewTarget && retryingId === viewTarget.content_id)}
         sendingEmail={Boolean(viewTarget && retryingId === viewTarget.content_id)}
+        markingPublished={Boolean(viewTarget && retryingId === viewTarget.content_id)}
         canManageLocked={isApprover}
         onClose={() => setViewTarget(null)}
         onEdit={handleRequestEdit}
         onMoveCampaign={handleOpenMoveCampaign}
         onRetryPublish={isApprover ? handleRetryPublish : undefined}
         onSendEmail={isApprover ? handleSendEmail : undefined}
+        onMarkPublished={isApprover ? handleMarkPublished : undefined}
       />
 
       <MoveCampaignModal

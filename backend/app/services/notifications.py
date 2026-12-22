@@ -75,6 +75,16 @@ EVENT_METADATA: dict[str, dict[str, str]] = {
         "preferenceKey": "failed",
         "severity": "error",
     },
+    "manual_publish_due": {
+        "targetAudience": "team",
+        "preferenceKey": "scheduled",
+        "severity": "warning",
+    },
+    "content_published": {
+        "targetAudience": "team",
+        "preferenceKey": "published",
+        "severity": "success",
+    },
     "linkedin_token_expiring": {
         "targetAudience": "approvers",
         "preferenceKey": "linkedinExpiry",
@@ -156,6 +166,8 @@ def _build_action_url(event_name: str, *, campaign_id: str | None = None, conten
         return f"{base}/create"
     if event_name in ("linkedin_token_expiring", "linkedin_token_expired"):
         return f"{base}/settings#settings-integrations"
+    if event_name == "manual_publish_due" and content_id:
+        return f"{base}/library?contentId={content_id}"
     return f"{base}/library"
 
 

@@ -17,6 +17,7 @@ from ..schemas import (
     GenerateImageRequest,
     GenerationStatusResponse,
     ImageConfigStatusResponse,
+    MarkPublishedRequest,
     MoveContentCampaignRequest,
     RegenerateDraftRequest,
     ScheduleContentRequest,
@@ -63,10 +64,17 @@ LOCKED_FOR_CREATOR_STATUSES = (
     "Pending Approval",
     "Approved",
     "Scheduled",
+    "Ready to Publish",
     "Publishing",
     "Published",
 )
-APPROVER_ONLY_TARGET_STATUSES = ("Approved", "Scheduled", "Publishing", "Published")
+APPROVER_ONLY_TARGET_STATUSES = (
+    "Approved",
+    "Scheduled",
+    "Ready to Publish",
+    "Publishing",
+    "Published",
+)
 
 
 def process_generation_request(
@@ -740,6 +748,63 @@ def revert_content_to_draft_item(
 
     db.commit()
     db.refresh(item)
+    return content_to_response(item)
+
+
+@router.post("/{content_id}/mark-published", response_model=ContentItemResponse)
+def mark_content_published(
+    content_id: str,
+    payload: MarkPublishedRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_approver),
+):
+    """Marks a manual-channel post (e.g. Instagram, Internal Announcement) as Published."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+    if item.status == "Published":
+        return content_to_response(item)
+    if item.status not in ("Approved", "Scheduled", "Ready to Publish", "Failed"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Only Approved, Scheduled, Ready to Publish, or Failed items can be marked Published (current status: {item.status}).",
+        )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    post_url = ((payload.postUrl if payload else "") or "").strip() or None
+    custom_note = ((payload.note if payload else "") or "").strip()
+    note_parts = [p for p in [f"Live URL: {post_url}" if post_url else "", custom_note] if p]
+
+    item.status = "Published"
+    item.published_at = now_iso
+    item.publish_error = None
+    actor = current_user.name or "Approver"
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": actor,
+            "action": f"Marked as Published ({item.platform})",
+            "note": " · ".join(note_parts) or "Manually published.",
+            "createdAt": _display_datetime(),
+            "timestamp": now_iso,
+        },
+    ]
+    db.commit()
+    db.refresh(item)
+
+    dispatch_notification(
+        db,
+        "content_published",
+        headline=f"Published on {item.platform}: {item.title}",
+        summary=f"{actor} marked \"{item.title}\" as published on {item.platform}."
+        + (f"\nLive post: {post_url}" if post_url else ""),
+        item=item,
+        actor=actor,
+    )
     return content_to_response(item)
 
 

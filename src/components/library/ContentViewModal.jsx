@@ -1,5 +1,6 @@
-import { AlertTriangle, Calendar, CheckCircle2, Edit3, ExternalLink, FolderInput, Loader2, Mail, RotateCw, Send, X } from 'lucide-react'
-import { formatToneDisplay } from '../../data/briefOptions'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, Calendar, Check, CheckCircle2, Copy, Download, Edit3, ExternalLink, FolderInput, Loader2, Mail, RotateCw, Send, X } from 'lucide-react'
+import { formatToneDisplay, isAutoPublishChannel } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { PostAuditTrail } from '../ui/PostAuditTrail'
 import { StatusBadge } from '../ui/StatusBadge'
@@ -12,14 +13,38 @@ export function ContentViewModal({
   campaign,
   retrying = false,
   sendingEmail = false,
+  markingPublished = false,
   canManageLocked = true,
   onClose,
   onEdit,
   onMoveCampaign,
   onRetryPublish,
   onSendEmail,
+  onMarkPublished,
 }) {
+  const [copied, setCopied] = useState(false)
+  const [livePostUrl, setLivePostUrl] = useState('')
+  useEffect(() => {
+    setLivePostUrl('')
+    setCopied(false)
+  }, [content?.content_id])
   if (!content) return null
+
+  const isManualChannel = !isAutoPublishChannel(content.platform)
+  const canMarkPublished =
+    isManualChannel &&
+    ['Approved', 'Scheduled', 'Ready to Publish', 'Failed'].includes(content.status) &&
+    Boolean(onMarkPublished)
+
+  const handleCopyText = async () => {
+    try {
+      await navigator.clipboard.writeText(content.text || '')
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      // Clipboard API unavailable
+    }
+  }
 
   return (
     <div
@@ -93,7 +118,22 @@ export function ContentViewModal({
           )}
 
           <div>
-            {content.platform === 'Email' && (
+            {canMarkPublished && (
+            <button
+              type="button"
+              disabled={markingPublished}
+              onClick={() => onMarkPublished(content, { postUrl: livePostUrl })}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {markingPublished ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              {markingPublished ? 'Saving...' : 'Mark as Published'}
+            </button>
+          )}
+          {content.platform === 'Email' && (
               <div className="mb-3 rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-3 text-xs dark:border-indigo-500/25 dark:bg-indigo-500/10">
                 <p className="text-slate-700 dark:text-slate-200">
                   <span className="font-semibold">Subject:</span>{' '}
@@ -109,7 +149,26 @@ export function ContentViewModal({
             )}
             <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span className="font-semibold tracking-wide uppercase">Content Copy</span>
-              <span>{(content.text || '').length.toLocaleString()} characters</span>
+              <div className="flex items-center gap-3">
+                <span>{(content.text || '').length.toLocaleString()} characters</span>
+                <button
+                  type="button"
+                  onClick={handleCopyText}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-600" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      Copy Text
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 text-sm leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
               {content.text}
@@ -132,6 +191,18 @@ export function ContentViewModal({
                     Prompt: {content.imagePrompt}
                   </p>
                 )}
+                <div className="flex justify-end border-t border-slate-200/70 px-3.5 py-2 dark:border-slate-800">
+                  <a
+                    href={content.imageUrl}
+                    download
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <Download className="h-3 w-3" />
+                    Download Image
+                  </a>
+                </div>
               </div>
             </div>
           )}
@@ -169,6 +240,21 @@ export function ContentViewModal({
             </div>
           )}
 
+          {canMarkPublished && (
+            <button
+              type="button"
+              disabled={markingPublished}
+              onClick={() => onMarkPublished(content, { postUrl: livePostUrl })}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {markingPublished ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              {markingPublished ? 'Saving...' : 'Mark as Published'}
+            </button>
+          )}
           {content.platform === 'Email' && content.status === 'Published' && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
               <Mail className="h-4 w-4 shrink-0" />
@@ -181,6 +267,21 @@ export function ContentViewModal({
             </div>
           )}
 
+          {canMarkPublished && (
+            <button
+              type="button"
+              disabled={markingPublished}
+              onClick={() => onMarkPublished(content, { postUrl: livePostUrl })}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {markingPublished ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              {markingPublished ? 'Saving...' : 'Mark as Published'}
+            </button>
+          )}
           {content.platform === 'Email' && content.status === 'Failed' && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -188,6 +289,37 @@ export function ContentViewModal({
                 <p className="font-semibold">Email campaign send failed</p>
                 <p className="mt-0.5">{content.publishError || 'Check your Gmail connection and contacts list.'}</p>
               </div>
+            </div>
+          )}
+
+          {content.status === 'Ready to Publish' && (
+            <div className="space-y-2.5 rounded-xl border border-fuchsia-200/90 bg-fuchsia-50/75 p-3.5 text-xs text-fuchsia-900 dark:border-fuchsia-500/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200">
+              <p className="font-semibold">
+                Ready to publish manually on {content.platform}
+              </p>
+              <p className="text-[11px] opacity-90">
+                Copy the text above{content.imageUrl ? ' and download the attached image' : ''},
+                post it on {content.platform}, then click Mark as Published below.
+              </p>
+              {canMarkPublished && (
+                <input
+                  type="url"
+                  value={livePostUrl}
+                  onChange={(e) => setLivePostUrl(e.target.value)}
+                  placeholder="Optional: paste live post URL (e.g. https://instagram.com/p/...)"
+                  className="h-8 w-full rounded-lg border border-fuchsia-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-fuchsia-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              )}
+            </div>
+          )}
+
+          {isManualChannel && content.status === 'Published' && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="font-medium">
+                Published on {content.platform}
+                {content.publishedAt ? ` (${new Date(content.publishedAt).toLocaleString()})` : ''}
+              </span>
             </div>
           )}
 
@@ -203,6 +335,21 @@ export function ContentViewModal({
           >
             Close
           </button>
+          {canMarkPublished && (
+            <button
+              type="button"
+              disabled={markingPublished}
+              onClick={() => onMarkPublished(content, { postUrl: livePostUrl })}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {markingPublished ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              {markingPublished ? 'Saving...' : 'Mark as Published'}
+            </button>
+          )}
           {content.platform === 'Email' &&
             ['Approved', 'Scheduled', 'Failed'].includes(content.status) &&
             onSendEmail && (
@@ -245,6 +392,7 @@ export function ContentViewModal({
                 'Pending Approval',
                 'Approved',
                 'Scheduled',
+                'Ready to Publish',
                 'Publishing',
                 'Published',
               ].includes(content.status)) && (
@@ -259,7 +407,7 @@ export function ContentViewModal({
             )}
           {content.status !== 'Published' &&
             (canManageLocked ||
-              !['Pending Approval', 'Approved', 'Scheduled', 'Publishing'].includes(
+              !['Pending Approval', 'Approved', 'Scheduled', 'Ready to Publish', 'Publishing'].includes(
                 content.status
               )) && (
               <button

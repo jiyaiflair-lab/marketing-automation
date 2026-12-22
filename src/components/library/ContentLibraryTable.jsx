@@ -1,4 +1,5 @@
-import { CalendarPlus, ExternalLink, Eye, FolderInput, FolderOpen, Loader2, Pencil, RotateCw, Trash2 } from 'lucide-react'
+import { CalendarPlus, CheckCircle2, ExternalLink, Eye, FolderInput, FolderOpen, Loader2, Pencil, RotateCw, Trash2 } from 'lucide-react'
+import { isAutoPublishChannel } from '../../data/briefOptions'
 import { formatDisplayDateTime } from '../../services/dateUtils'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
@@ -16,6 +17,7 @@ export function ContentLibraryTable({
   onMoveCampaign,
   onSchedule,
   onRetryPublish,
+  onMarkPublished,
   onDelete,
   onClearFilters,
   onCreateNew,
@@ -100,7 +102,7 @@ export function ContentLibraryTable({
                 </td>
                 <td className="px-5 py-3.5 whitespace-nowrap text-slate-500 dark:text-slate-400">
                   <div>{item.date}</div>
-                  {(item.status === 'Scheduled' || item.status === 'Failed') && item.scheduledAt && (
+                  {(item.status === 'Scheduled' || item.status === 'Ready to Publish' || item.status === 'Failed') && item.scheduledAt && (
                     <div className="text-[11px] text-indigo-600 dark:text-indigo-400">
                       {formatDisplayDateTime(item.scheduledAt)}
                     </div>
@@ -132,6 +134,24 @@ export function ContentLibraryTable({
                 </td>
                 <td className="px-5 py-3.5 whitespace-nowrap text-right">
                   <div className="inline-flex items-center justify-end gap-1">
+                    {!isAutoPublishChannel(item.platform) &&
+                      item.status === 'Ready to Publish' &&
+                      onMarkPublished && (
+                        <button
+                          type="button"
+                          disabled={retryingId === item.content_id}
+                          onClick={() => onMarkPublished(item)}
+                          aria-label={`Mark ${item.title} as published`}
+                          className="mr-1 inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+                        >
+                          {retryingId === item.content_id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Mark Published
+                        </button>
+                      )}
                     {item.platform === 'LinkedIn' &&
                       item.status === 'Failed' &&
                       onRetryPublish && (
@@ -176,6 +196,7 @@ export function ContentLibraryTable({
                           'Pending Approval',
                           'Approved',
                           'Scheduled',
+                          'Ready to Publish',
                           'Publishing',
                           'Published',
                         ].includes(item.status)) && (
@@ -191,7 +212,7 @@ export function ContentLibraryTable({
                       )}
                     {item.status !== 'Published' &&
                       (canManageLocked ||
-                        !['Pending Approval', 'Approved', 'Scheduled', 'Publishing'].includes(
+                        !['Pending Approval', 'Approved', 'Scheduled', 'Ready to Publish', 'Publishing'].includes(
                           item.status
                         )) && (
                         <>

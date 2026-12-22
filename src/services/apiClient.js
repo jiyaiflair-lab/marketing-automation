@@ -379,6 +379,16 @@ export function fetchContentEmailSends(contentId) {
   return requestJson(`/content/${encodeURIComponent(contentId)}/email-sends`)
 }
 
+export function markContentPublished(contentId, { postUrl = '', note = '' } = {}) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/mark-published`, {
+    method: 'POST',
+    body: JSON.stringify({
+      postUrl: postUrl.trim() || undefined,
+      note: note.trim() || undefined,
+    }),
+  })
+}
+
 export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())

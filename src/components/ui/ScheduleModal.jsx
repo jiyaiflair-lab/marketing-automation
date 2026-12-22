@@ -270,6 +270,28 @@ export function ScheduleModal({
               </div>
             )}
 
+            {selectedItem && selectedItem.platform === 'Email' && (
+              <div className="flex items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  <span className="font-semibold">Auto-publish:</span> Will send via your connected
+                  Gmail account at the scheduled time.
+                </span>
+              </div>
+            )}
+
+            {selectedItem && !['LinkedIn', 'Email'].includes(selectedItem.platform) && (
+              <div className="flex items-start gap-2 rounded-xl border border-fuchsia-200/90 bg-fuchsia-50/75 px-3 py-2.5 text-xs text-fuchsia-900 dark:border-fuchsia-500/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fuchsia-600 dark:text-fuchsia-400" />
+                <span>
+                  <span className="font-semibold">Manual channel:</span> {selectedItem.platform}{' '}
+                  does not auto-publish. At the scheduled time, status will switch to{' '}
+                  <span className="font-semibold">Ready to Publish</span> and a Slack reminder will
+                  be sent so you can copy, post, and mark it Published.
+                </span>
+              </div>
+            )}
+
             <div>
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <label

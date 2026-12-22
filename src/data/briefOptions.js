@@ -23,12 +23,19 @@ export const CHANNELS = [
   'Internal Announcement',
 ]
 
+export const AUTO_PUBLISH_CHANNELS = ['LinkedIn', 'Email']
+
+export function isAutoPublishChannel(platform) {
+  return AUTO_PUBLISH_CHANNELS.includes(platform)
+}
+
 export const CONTENT_STATUSES = [
   'Draft',
   'Pending Approval',
   'Changes Requested',
   'Approved',
   'Scheduled',
+  'Ready to Publish',
   'Published',
   'Failed',
   'Rejected',

@@ -295,6 +295,11 @@ class CancelScheduleRequest(BaseModel):
     actor: str = "Maya Lin"
 
 
+class MarkPublishedRequest(BaseModel):
+    postUrl: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class GoogleCalendarStatusResponse(BaseModel):
     configured: bool
     connected: bool

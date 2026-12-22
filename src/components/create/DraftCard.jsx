@@ -51,6 +51,7 @@ export function DraftCard({
     draft.status === 'Pending Approval' ||
     draft.status === 'Approved' ||
     draft.status === 'Scheduled' ||
+    draft.status === 'Ready to Publish' ||
     draft.status === 'Publishing' ||
     draft.status === 'Published'
   const isCreatorPendingLock = !canManageLocked && draft.status === 'Pending Approval'

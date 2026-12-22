@@ -5,6 +5,8 @@ const STATUS_STYLES = {
     'bg-teal-50 text-teal-700 ring-teal-200/80 dark:bg-teal-500/15 dark:text-teal-300 dark:ring-teal-500/30',
   Scheduled:
     'bg-indigo-50 text-indigo-700 ring-indigo-200/80 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30',
+  'Ready to Publish':
+    'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200/80 dark:bg-fuchsia-500/15 dark:text-fuchsia-300 dark:ring-fuchsia-500/30',
   Publishing:
     'bg-sky-50 text-sky-700 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30',
   Failed:
@@ -23,6 +25,7 @@ const DOT_STYLES = {
   Published: 'bg-emerald-500 dark:bg-emerald-400',
   Approved: 'bg-teal-500 dark:bg-teal-400',
   Scheduled: 'bg-indigo-500 dark:bg-indigo-400',
+  'Ready to Publish': 'bg-fuchsia-500 dark:bg-fuchsia-400',
   Publishing: 'bg-sky-500 dark:bg-sky-400',
   Failed: 'bg-rose-500 dark:bg-rose-400',
   'Pending Approval': 'bg-amber-500 dark:bg-amber-400',

@@ -32,6 +32,7 @@ export function DraftWorkspace({
     'Pending Approval',
     'Approved',
     'Scheduled',
+    'Ready to Publish',
     'Publishing',
     'Published',
   ])
