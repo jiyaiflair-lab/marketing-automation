@@ -108,6 +108,10 @@ class ContentItem(Base):
     google_calendar_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     linkedin_post_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     linkedin_post_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    email_subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    email_target_tags: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    email_sent_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    email_failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     published_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     publish_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -169,6 +173,71 @@ class LinkedInConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+
+class GmailConnection(Base):
+    __tablename__ = "gmail_connections"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    account_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    sender_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    profile_picture: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    access_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scope: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class EmailContact(Base):
+    __tablename__ = "email_contacts"
+
+    contact_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    company: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    tags: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    subscribed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class EmailSend(Base):
+    __tablename__ = "email_sends"
+    __table_args__ = (
+        UniqueConstraint("content_id", "contact_id", name="uq_email_send_content_contact"),
+    )
+
+    send_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("content_items.content_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    contact_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("email_contacts.contact_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    recipient_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    recipient_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    provider_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class OAuthState(Base):

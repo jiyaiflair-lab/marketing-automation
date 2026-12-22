@@ -39,6 +39,7 @@ export function DraftCard({
   isSubmittingApproval = false,
   onTitleChange,
   onTextChange,
+  onEmailFieldsChange,
   onRegenerate,
   onGenerateImage,
   onRemoveImage,
@@ -185,6 +186,70 @@ export function DraftCard({
 
       {/* Editable Draft Text */}
       <div className="mt-4 flex-1">
+        {draft.platform === 'Email' && (
+          <div className="mb-3 space-y-2 rounded-xl border border-indigo-200/75 bg-indigo-50/50 p-3 dark:border-indigo-500/25 dark:bg-indigo-500/10">
+            <div>
+              <label
+                htmlFor={`email-subject-${draft.content_id}`}
+                className="mb-1 block text-[11px] font-semibold text-indigo-900 dark:text-indigo-200"
+              >
+                Email Subject
+              </label>
+              {isLockedStatus ? (
+                <p className="text-xs text-slate-700 dark:text-slate-200">
+                  {draft.emailSubject || '(Auto-detected from copy / title)'}
+                </p>
+              ) : (
+                <input
+                  id={`email-subject-${draft.content_id}`}
+                  type="text"
+                  value={draft.emailSubject || ''}
+                  onChange={(e) =>
+                    onEmailFieldsChange?.(draft.content_id, { emailSubject: e.target.value })
+                  }
+                  placeholder="Optional (defaults to Subject: line in body or title)"
+                  className="h-8 w-full rounded-lg border border-indigo-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              )}
+            </div>
+            <div>
+              <label
+                htmlFor={`email-tags-${draft.content_id}`}
+                className="mb-1 block text-[11px] font-semibold text-indigo-900 dark:text-indigo-200"
+              >
+                Recipient Tags (comma-separated)
+              </label>
+              {isLockedStatus ? (
+                <p className="text-xs text-slate-700 dark:text-slate-200">
+                  {draft.emailTargetTags?.length
+                    ? draft.emailTargetTags.join(', ')
+                    : 'All subscribed contacts'}
+                </p>
+              ) : (
+                <input
+                  id={`email-tags-${draft.content_id}`}
+                  type="text"
+                  value={(draft.emailTargetTags || []).join(', ')}
+                  onChange={(e) =>
+                    onEmailFieldsChange?.(draft.content_id, {
+                      emailTargetTags: e.target.value
+                        .split(/[,;]+/)
+                        .map((t) => t.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="Leave blank to send to all subscribed contacts (e.g. leads, vip)"
+                  className="h-8 w-full rounded-lg border border-indigo-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              )}
+              <p className="mt-1 text-[10px] text-indigo-700/80 dark:text-indigo-300/80">
+                Supports <code className="font-mono">{'{{name}}'}</code> and{' '}
+                <code className="font-mono">{'{{company}}'}</code> personalization. Unsubscribe
+                links are added automatically.
+              </p>
+            </div>
+          </div>
+        )}
         <label htmlFor={`draft-text-${draft.content_id}`} className="sr-only">
           {draft.platform} draft text
         </label>

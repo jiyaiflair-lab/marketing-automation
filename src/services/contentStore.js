@@ -38,6 +38,9 @@ function normalizeContentItem(item) {
     ...item,
     submittedAt: item.submittedAt ?? null,
     scheduledAt: item.scheduledAt ?? null,
+    emailTargetTags: Array.isArray(item.emailTargetTags) ? item.emailTargetTags : [],
+    emailSentCount: Number(item.emailSentCount || 0),
+    emailFailedCount: Number(item.emailFailedCount || 0),
     reviewerComments: Array.isArray(item.reviewerComments) ? item.reviewerComments : [],
     activityHistory: Array.isArray(item.activityHistory) ? item.activityHistory : [],
   }

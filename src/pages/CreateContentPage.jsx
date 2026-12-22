@@ -525,6 +525,12 @@ export function CreateContentPage() {
     )
   }
 
+  const handleDraftEmailFieldsChange = (contentId, patch) => {
+    setDrafts((prev) =>
+      prev.map((item) => (item.content_id === contentId ? { ...item, ...patch } : item))
+    )
+  }
+
   const handleDraftTextChange = (contentId, nextText) => {
     setDrafts((prev) =>
       prev.map((item) => {
@@ -797,6 +803,7 @@ export function CreateContentPage() {
         submittingContentId={submittingContentId}
         onTitleChange={handleDraftTitleChange}
         onTextChange={handleDraftTextChange}
+        onEmailFieldsChange={handleDraftEmailFieldsChange}
         onRegenerate={handleRequestRegenerate}
         onGenerateImage={handleGenerateImage}
         onRemoveImage={handleRemoveImage}

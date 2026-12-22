@@ -6,6 +6,7 @@ import {
   CalendarDays,
   History,
   Settings,
+  Users,
 } from 'lucide-react'
 
 export const NAV_ITEMS = [
@@ -23,6 +24,11 @@ export const NAV_ITEMS = [
     label: 'Content Library',
     path: '/library',
     icon: FolderKanban,
+  },
+  {
+    label: 'Contacts',
+    path: '/contacts',
+    icon: Users,
   },
   {
     label: 'Approval Queue',

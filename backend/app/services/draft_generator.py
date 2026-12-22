@@ -11,31 +11,37 @@ TONE_OPENERS = {
         "LinkedIn": "Introducing a smarter way forward:",
         "Instagram": "Elevating how modern teams work.",
         "Internal Announcement": "Team update — exciting milestone ahead:",
+        "Email": "Hi {{name}},",
     },
     "Friendly": {
         "LinkedIn": "Quick story we are thrilled to share with you!",
         "Instagram": "Say hello to something we built just for you ✨",
         "Internal Announcement": "Hey team! Great news to share today:",
+        "Email": "Hi {{name}} — quick note we think you'll love!",
     },
     "Persuasive": {
         "LinkedIn": "Still losing hours to manual workflows? It is time to switch.",
         "Instagram": "Ready to level up your daily workflow? 🚀",
         "Internal Announcement": "Important rollout: here is why this release changes the game.",
+        "Email": "Hi {{name}}, ready to save hours every week?",
     },
     "Informative": {
         "LinkedIn": "Here is a closer look at what is new and why it matters:",
         "Instagram": "Swipe-worthy breakdown of what just landed 👇",
         "Internal Announcement": "Key details and rollout summary for your teams:",
+        "Email": "Hi {{name}}, here's a quick look at what's new:",
     },
     "Creative": {
         "LinkedIn": "What if your workflow felt less like busywork and more like momentum?",
         "Instagram": "Less friction. More flow. Meet the newest chapter ✨",
         "Internal Announcement": "Fresh off the launchpad — let us bring this to life together!",
+        "Email": "Hi {{name}}, imagine a smoother way to get things done:",
     },
     "Conversational": {
         "LinkedIn": "Let us talk honestly about what slows teams down every week.",
         "Instagram": "Real talk: nobody has time for clunky tools anymore.",
         "Internal Announcement": "Quick heads-up for everyone across the company:",
+        "Email": "Hey {{name}},",
     },
 }
 
@@ -214,6 +220,26 @@ def _generate_template_draft(
                 f"{cta}{instruction_note}",
                 "",
                 f"{tag} #MarketingFlow #DigitalGrowth",
+            ]
+        )
+
+    if channel == "Email":
+        return "\n".join(
+            [
+                f"Subject: {product} — {campaign}",
+                "",
+                opener,
+                "",
+                f"We wanted to share {product} with {audience}.",
+                "",
+                description,
+                "",
+                bullets,
+                "",
+                f"{cta}{instruction_note}",
+                "",
+                "Best,",
+                "The Team",
             ]
         )
 

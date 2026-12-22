@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, CheckCircle2, Edit3, ExternalLink, FolderInput, Loader2, RotateCw, X } from 'lucide-react'
+import { AlertTriangle, Calendar, CheckCircle2, Edit3, ExternalLink, FolderInput, Loader2, Mail, RotateCw, Send, X } from 'lucide-react'
 import { formatToneDisplay } from '../../data/briefOptions'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { PostAuditTrail } from '../ui/PostAuditTrail'
@@ -11,11 +11,13 @@ export function ContentViewModal({
   content,
   campaign,
   retrying = false,
+  sendingEmail = false,
   canManageLocked = true,
   onClose,
   onEdit,
   onMoveCampaign,
   onRetryPublish,
+  onSendEmail,
 }) {
   if (!content) return null
 
@@ -91,6 +93,20 @@ export function ContentViewModal({
           )}
 
           <div>
+            {content.platform === 'Email' && (
+              <div className="mb-3 rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-3 text-xs dark:border-indigo-500/25 dark:bg-indigo-500/10">
+                <p className="text-slate-700 dark:text-slate-200">
+                  <span className="font-semibold">Subject:</span>{' '}
+                  {content.emailSubject || '(Auto-detected from copy / title)'}
+                </p>
+                <p className="mt-1 text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold">Target tags:</span>{' '}
+                  {content.emailTargetTags?.length
+                    ? content.emailTargetTags.join(', ')
+                    : 'All subscribed contacts'}
+                </p>
+              </div>
+            )}
             <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span className="font-semibold tracking-wide uppercase">Content Copy</span>
               <span>{(content.text || '').length.toLocaleString()} characters</span>
@@ -153,6 +169,28 @@ export function ContentViewModal({
             </div>
           )}
 
+          {content.platform === 'Email' && content.status === 'Published' && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <Mail className="h-4 w-4 shrink-0" />
+              <span className="font-medium">
+                Email sent to {content.emailSentCount || 0} recipient
+                {content.emailSentCount === 1 ? '' : 's'}
+                {content.emailFailedCount > 0 ? ` (${content.emailFailedCount} failed)` : ''}
+                {content.publishedAt ? ` · ${new Date(content.publishedAt).toLocaleString()}` : ''}
+              </span>
+            </div>
+          )}
+
+          {content.platform === 'Email' && content.status === 'Failed' && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-semibold">Email campaign send failed</p>
+                <p className="mt-0.5">{content.publishError || 'Check your Gmail connection and contacts list.'}</p>
+              </div>
+            </div>
+          )}
+
           <PostAuditTrail activityHistory={content.activityHistory} />
         </div>
 
@@ -165,6 +203,27 @@ export function ContentViewModal({
           >
             Close
           </button>
+          {content.platform === 'Email' &&
+            ['Approved', 'Scheduled', 'Failed'].includes(content.status) &&
+            onSendEmail && (
+              <button
+                type="button"
+                disabled={sendingEmail}
+                onClick={() => onSendEmail(content)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-500 disabled:opacity-60"
+              >
+                {sendingEmail ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                {sendingEmail
+                  ? 'Sending...'
+                  : content.status === 'Failed'
+                    ? 'Retry Email Send'
+                    : 'Send Email Now'}
+              </button>
+            )}
           {content.platform === 'LinkedIn' && content.status === 'Failed' && onRetryPublish && (
             <button
               type="button"

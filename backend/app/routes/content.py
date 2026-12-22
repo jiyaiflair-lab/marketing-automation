@@ -425,6 +425,8 @@ def upsert_content_item(
         existing.generated_text = payload.generatedText
         existing.variation_index = payload.variationIndex
         existing.is_edited = payload.isEdited
+        existing.email_subject = payload.emailSubject
+        existing.email_target_tags = list(payload.emailTargetTags or [])
         existing.reviewer_comments = list(payload.reviewerComments)
         existing.activity_history = list(payload.activityHistory)
         existing.assigned_approver_id = assigned_id
@@ -447,6 +449,8 @@ def upsert_content_item(
             generated_text=payload.generatedText,
             variation_index=payload.variationIndex,
             is_edited=payload.isEdited,
+            email_subject=payload.emailSubject,
+            email_target_tags=list(payload.emailTargetTags or []),
             reviewer_comments=list(payload.reviewerComments),
             activity_history=list(payload.activityHistory),
             created_by_id=current_user.user_id,

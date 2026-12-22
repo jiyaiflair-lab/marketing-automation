@@ -1,4 +1,5 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Link2, Link2Off, Loader2 } from 'lucide-react'
+import { useState } from 'react'
+import { AlertCircle, AlertTriangle, CheckCircle2, Link2, Link2Off, Loader2, Mail, Send } from 'lucide-react'
 import { PlatformIcon } from '../ui/PlatformIcon'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
@@ -23,23 +24,35 @@ function formatExpiryLabel(isoDate) {
 export function IntegrationsSection({
   linkedinStatus,
   loading,
+  gmailStatus,
+  gmailLoading,
+  gmailTestSending,
   canManage = true,
   onConnectLinkedIn,
   onDisconnectLinkedIn,
+  onConnectGmail,
+  onDisconnectGmail,
+  onSendGmailTest,
 }) {
+  const [testEmail, setTestEmail] = useState('')
   const isConnected = Boolean(linkedinStatus?.connected)
   const needsReconnect = Boolean(linkedinStatus?.needsReconnect)
   const expiringSoon = Boolean(isConnected && linkedinStatus?.expiringSoon)
   const isConfigured = linkedinStatus?.configured !== false
   const expiryLabel = formatExpiryLabel(linkedinStatus?.tokenExpiresAt)
 
+  const gmailConnected = Boolean(gmailStatus?.connected)
+  const gmailNeedsReconnect = Boolean(gmailStatus?.needsReconnect)
+  const gmailConfigured = gmailStatus?.configured !== false
+
   return (
     <SettingsSectionCard
       id="settings-integrations"
       icon={Link2}
       title="Connected Accounts"
-      description="Connect your LinkedIn personal profile so scheduled LinkedIn posts publish automatically."
+      description="Connect LinkedIn and Gmail accounts so approved posts and email campaigns can be sent from MarketFlow AI."
     >
+      <div className="space-y-4">
       <div className="rounded-xl border border-slate-200/85 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
@@ -181,6 +194,137 @@ export function IntegrationsSection({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Gmail Marketing / Sales Email Sender */}
+      <div className="rounded-xl border border-slate-200/85 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-200/80 bg-white dark:border-indigo-500/20 dark:bg-slate-900">
+              {gmailStatus?.profilePicture ? (
+                <img
+                  src={gmailStatus.profilePicture}
+                  alt={gmailStatus.senderName || 'Gmail account'}
+                  className="h-10 w-10 rounded-xl object-cover"
+                />
+              ) : (
+                <Mail className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Gmail (Email Campaigns)
+                </h3>
+                {gmailConnected ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Connected
+                  </span>
+                ) : gmailNeedsReconnect ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-inset ring-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
+                    <AlertCircle className="h-3 w-3" />
+                    Reconnect required
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    Not connected
+                  </span>
+                )}
+              </div>
+
+              {gmailConnected ? (
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  Sending as{' '}
+                  <span className="font-semibold">
+                    {gmailStatus.senderName || gmailStatus.accountEmail}
+                  </span>
+                  {gmailStatus.accountEmail ? ` (${gmailStatus.accountEmail})` : ''}
+                </p>
+              ) : gmailNeedsReconnect ? (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                  Your Gmail permission expired. Reconnect to send marketing and sales emails.
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Connect Gmail to send approved Email campaigns to your Contacts list with
+                  personalization and unsubscribe links.
+                </p>
+              )}
+
+              {!gmailConfigured && (
+                <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (or GMAIL_CLIENT_ID /
+                  GMAIL_CLIENT_SECRET) in backend/.env and enable the Gmail API in Google Cloud
+                  Console.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {!canManage ? (
+              <span className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                Managed by Approvers
+              </span>
+            ) : gmailConnected ? (
+              <button
+                type="button"
+                disabled={gmailLoading}
+                onClick={onDisconnectGmail}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-rose-500/30 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+              >
+                {gmailLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Link2Off className="h-3.5 w-3.5" />
+                )}
+                Disconnect
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={gmailLoading}
+                onClick={onConnectGmail}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-500 disabled:opacity-60"
+              >
+                {gmailLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Mail className="h-3.5 w-3.5" />
+                )}
+                {gmailNeedsReconnect ? 'Reconnect Gmail' : 'Connect Gmail'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {canManage && gmailConnected && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3.5 dark:border-slate-800">
+            <input
+              type="email"
+              value={testEmail}
+              onChange={(e) => setTestEmail(e.target.value)}
+              placeholder="Send a test email to (e.g. you@company.com)"
+              className="h-9 min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+            <button
+              type="button"
+              disabled={gmailTestSending || !testEmail.trim()}
+              onClick={() => onSendGmailTest?.(testEmail.trim())}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+            >
+              {gmailTestSending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              {gmailTestSending ? 'Sending...' : 'Send Test Email'}
+            </button>
+          </div>
+        )}
+      </div>
       </div>
     </SettingsSectionCard>
   )

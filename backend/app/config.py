@@ -47,6 +47,35 @@ LINKEDIN_EXPIRY_WARNING_DAYS = max(
     1, int(os.getenv("LINKEDIN_EXPIRY_WARNING_DAYS", "7"))
 )
 
+# Gmail OAuth 2.0 (Marketing / Sales Email Channel)
+# Falls back to GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET so you can reuse your Google Cloud app.
+GMAIL_CLIENT_ID = (
+    os.getenv("GMAIL_CLIENT_ID", "").strip() or GOOGLE_CLIENT_ID
+)
+GMAIL_CLIENT_SECRET = (
+    os.getenv("GMAIL_CLIENT_SECRET", "").strip() or GOOGLE_CLIENT_SECRET
+)
+GMAIL_REDIRECT_URI = os.getenv(
+    "GMAIL_REDIRECT_URI",
+    "http://localhost:8000/api/gmail/callback",
+).strip()
+GMAIL_SENDER_NAME = os.getenv("GMAIL_SENDER_NAME", "").strip()
+GMAIL_SCHEDULER_ENABLED = os.getenv("GMAIL_SCHEDULER_ENABLED", "true").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
+GMAIL_SCHEDULER_INTERVAL_SECONDS = max(
+    10, int(os.getenv("GMAIL_SCHEDULER_INTERVAL_SECONDS", "30"))
+)
+GMAIL_SEND_DELAY_SECONDS = max(
+    0.0, float(os.getenv("GMAIL_SEND_DELAY_SECONDS", "0.25"))
+)
+BACKEND_PUBLIC_URL = os.getenv(
+    "BACKEND_PUBLIC_URL",
+    "http://localhost:8000",
+).strip().rstrip("/")
+
 AUTH_SECRET_KEY = os.getenv(
     "AUTH_SECRET_KEY",
     "marketflow-dev-secret-change-in-production",

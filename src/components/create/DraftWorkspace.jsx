@@ -19,6 +19,7 @@ export function DraftWorkspace({
   submittingContentId = null,
   onTitleChange,
   onTextChange,
+  onEmailFieldsChange,
   onRegenerate,
   onGenerateImage,
   onRemoveImage,
@@ -50,6 +51,7 @@ export function DraftWorkspace({
       isSubmittingApproval={submittingContentId === draft.content_id}
       onTitleChange={onTitleChange}
       onTextChange={onTextChange}
+      onEmailFieldsChange={onEmailFieldsChange}
       onRegenerate={onRegenerate}
       onGenerateImage={onGenerateImage}
       onRemoveImage={onRemoveImage}

@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from .config import (
     FRONTEND_ORIGINS,
+    GMAIL_SCHEDULER_ENABLED,
+    GMAIL_SCHEDULER_INTERVAL_SECONDS,
     LINKEDIN_SCHEDULER_ENABLED,
     LINKEDIN_SCHEDULER_INTERVAL_SECONDS,
 )
@@ -18,9 +20,11 @@ from .routes.audit import router as audit_router
 from .routes.auth import router as auth_router
 from .routes.campaigns import router as campaigns_router
 from .routes.content import router as content_router
+from .routes.gmail import router as gmail_router
 from .routes.google_calendar import router as google_calendar_router
 from .routes.linkedin import router as linkedin_router
 from .routes.notifications import router as notifications_router
+from .services.gmail import send_due_email_campaigns
 from .services.image_generator import read_media_file
 from .services.linkedin import publish_due_linkedin_posts
 
@@ -40,21 +44,38 @@ async def _linkedin_auto_publish_loop(app: FastAPI) -> None:
         await asyncio.sleep(LINKEDIN_SCHEDULER_INTERVAL_SECONDS)
 
 
+async def _gmail_auto_send_loop(app: FastAPI) -> None:
+    """Periodically sends due scheduled Email campaigns via Gmail."""
+    while True:
+        try:
+            session_factory = getattr(app.state, "session_factory", SessionLocal)
+            await asyncio.to_thread(send_due_email_campaigns, session_factory)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Gmail background auto-send check failed: %s", exc)
+        await asyncio.sleep(GMAIL_SCHEDULER_INTERVAL_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     scheduler_task = None
+    gmail_task = None
     if LINKEDIN_SCHEDULER_ENABLED:
         scheduler_task = asyncio.create_task(_linkedin_auto_publish_loop(app))
+    if GMAIL_SCHEDULER_ENABLED:
+        gmail_task = asyncio.create_task(_gmail_auto_send_loop(app))
     try:
         yield
     finally:
-        if scheduler_task:
-            scheduler_task.cancel()
-            try:
-                await scheduler_task
-            except asyncio.CancelledError:
-                pass
+        for task in (scheduler_task, gmail_task):
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
 
 app = FastAPI(
@@ -100,4 +121,5 @@ app.include_router(approvals_router)
 app.include_router(audit_router)
 app.include_router(google_calendar_router)
 app.include_router(linkedin_router)
+app.include_router(gmail_router)
 app.include_router(notifications_router)

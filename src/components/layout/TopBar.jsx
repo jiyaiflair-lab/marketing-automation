@@ -1,18 +1,38 @@
-import { useEffect, useRef, useState } from 'react'
-import { Bell, Check, ChevronDown, LogOut, Menu, Moon, Search, ShieldCheck, Sun, UserCheck } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Bell,
+  Check,
+  ChevronDown,
+  FileText,
+  FolderKanban,
+  LogOut,
+  Menu,
+  Moon,
+  Search,
+  ShieldCheck,
+  Sun,
+  UserCheck,
+} from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import { MOCK_NOTIFICATIONS } from '../../data/mockData'
+import { useContentStore } from '../../hooks/useContentStore'
 import { useSettingsStore } from '../../hooks/useSettingsStore'
+import { setActiveCampaignId } from '../../services/contentStore'
 import { getInitials } from '../../services/settingsStore'
+import { PlatformBadge } from '../ui/PlatformBadge'
+import { StatusBadge } from '../ui/StatusBadge'
 
 /**
- * Top application bar with page title, Cmd/Ctrl+K search UI, notifications, theme toggle, and user profile.
+ * Top application bar with live Cmd/Ctrl+K global search, notifications, theme toggle, and user profile.
  */
 export function TopBar({ pageTitle, onOpenMobileMenu }) {
+  const navigate = useNavigate()
   const { theme, toggleTheme } = useTheme()
   const { user, isApprover, logout } = useAuth()
   const { settings } = useSettingsStore()
+  const { contents, campaigns } = useContentStore()
   const profile = settings.profile
   const displayName = user?.name || profile.name
   const displayEmail = user?.email || profile.email
@@ -20,14 +40,42 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
   const initials = getInitials(displayName)
 
   const [searchValue, setSearchValue] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS)
   const notificationsRef = useRef(null)
   const profileRef = useRef(null)
+  const searchContainerRef = useRef(null)
   const searchInputRef = useRef(null)
 
   const unreadCount = notifications.filter((n) => n.unread).length
+
+  const searchResults = useMemo(() => {
+    const q = searchValue.trim().toLowerCase()
+    if (!q) return { campaigns: [], contents: [] }
+
+    const matchedCampaigns = (campaigns || [])
+      .filter((camp) =>
+        `${camp.campaignName || ''} ${camp.productName || ''} ${camp.objective || ''} ${camp.targetAudience || ''}`
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 4)
+
+    const matchedContents = (contents || [])
+      .filter((item) =>
+        `${item.title || ''} ${item.campaignName || ''} ${item.platform || ''} ${item.status || ''} ${item.text || ''}`
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 6)
+
+    return { campaigns: matchedCampaigns, contents: matchedContents }
+  }, [searchValue, campaigns, contents])
+
+  const hasSearchQuery = searchValue.trim().length > 0
+  const totalSearchMatches = searchResults.campaigns.length + searchResults.contents.length
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -37,26 +85,57 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
       if (profileRef.current && !profileRef.current.contains(event.target)) {
         setProfileOpen(false)
       }
+      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target)) {
+        setSearchOpen(false)
+      }
     }
 
     function handleShortcut(event) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         searchInputRef.current?.focus()
+        setSearchOpen(true)
       }
     }
 
     document.addEventListener('mousedown', handleOutsideClick)
     document.addEventListener('keydown', handleShortcut)
-    const showAvatar =
-    profile.avatar &&
-    (!user || (profile.email || '').toLowerCase() === (user.email || '').toLowerCase())
 
-  return () => {
+    return () => {
       document.removeEventListener('mousedown', handleOutsideClick)
       document.removeEventListener('keydown', handleShortcut)
     }
   }, [])
+
+  const handleSelectCampaign = (camp) => {
+    setSearchOpen(false)
+    setSearchValue('')
+    setActiveCampaignId(camp.campaign_id)
+    navigate(`/create?campaignId=${encodeURIComponent(camp.campaign_id)}`)
+  }
+
+  const handleSelectContent = (item) => {
+    setSearchOpen(false)
+    setSearchValue('')
+    setActiveCampaignId(item.campaign_id)
+    navigate(
+      `/create?campaignId=${encodeURIComponent(item.campaign_id)}&contentId=${encodeURIComponent(item.content_id)}`
+    )
+  }
+
+  const handleSearchKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      setSearchOpen(false)
+      searchInputRef.current?.blur()
+      return
+    }
+    if (event.key === 'Enter' && hasSearchQuery) {
+      event.preventDefault()
+      const q = searchValue.trim()
+      setSearchOpen(false)
+      navigate(`/library?search=${encodeURIComponent(q)}`)
+    }
+  }
 
   const handleMarkAllRead = () => {
     setNotifications((prev) => prev.map((item) => ({ ...item, unread: false })))
@@ -92,23 +171,102 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
         </div>
       </div>
 
-      {/* Right: search (UI only), notifications, theme toggle, user profile */}
+      {/* Right: global search, notifications, theme toggle, user profile */}
       <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* Search input (UI only) */}
-        <div className="relative hidden sm:block">
+        {/* Global search input */}
+        <div className="relative hidden sm:block" ref={searchContainerRef}>
           <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             ref={searchInputRef}
             type="search"
             value={searchValue}
-            onChange={(e) => setSearchValue(e.target.value)}
+            onFocus={() => setSearchOpen(true)}
+            onKeyDown={handleSearchKeyDown}
+            onChange={(e) => {
+              setSearchValue(e.target.value)
+              setSearchOpen(true)
+            }}
             placeholder="Search content, campaigns..."
             aria-label="Search"
+            aria-expanded={searchOpen && hasSearchQuery}
             className="h-9 w-52 rounded-xl border border-slate-200/90 bg-slate-50/90 pr-12 pl-8.5 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition-all focus:w-64 focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:outline-none md:w-60 lg:w-72 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-500 dark:focus:bg-[#111827]"
           />
           <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 lg:inline-block dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-slate-500">
             ⌘K
           </kbd>
+
+          {searchOpen && hasSearchQuery && (
+            <div className="absolute right-0 mt-2 w-96 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl shadow-slate-900/10 dark:border-white/[0.08] dark:bg-[#111827] dark:shadow-black/50">
+              {totalSearchMatches === 0 ? (
+                <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No campaigns or posts matching{' '}
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    “{searchValue.trim()}”
+                  </span>
+                </div>
+              ) : (
+                <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06]">
+                  {searchResults.campaigns.length > 0 && (
+                    <div className="p-2">
+                      <p className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                        Campaigns
+                      </p>
+                      {searchResults.campaigns.map((camp) => (
+                        <button
+                          key={camp.campaign_id}
+                          type="button"
+                          onClick={() => handleSelectCampaign(camp)}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.05]"
+                        >
+                          <FolderKanban className="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {camp.campaignName}
+                            </p>
+                            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              {camp.productName}
+                              {camp.objective ? ` · ${camp.objective}` : ''}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {searchResults.contents.length > 0 && (
+                    <div className="p-2">
+                      <p className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                        Content
+                      </p>
+                      {searchResults.contents.map((item) => (
+                        <button
+                          key={item.content_id}
+                          type="button"
+                          onClick={() => handleSelectContent(item)}
+                          className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.05]"
+                        >
+                          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {item.title}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <PlatformBadge platform={item.platform} />
+                              <StatusBadge status={item.status} />
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-500 dark:border-white/[0.07] dark:bg-white/[0.02] dark:text-slate-400">
+                Press <kbd className="rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px] dark:border-white/[0.1] dark:bg-white/[0.05]">Enter</kbd> to filter in Content Library
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Notifications */}

@@ -32,6 +32,8 @@ LinkedIn: a 1–2 line hook, short paragraphs or 2–4 bullets, a clear CTA, 3�
 Instagram: a scroll-stopping first line, short visual sentences, emojis only if they suit the tone, a clear CTA, no more than 5 hashtags in total. Stay under 2,200 characters.
 
 Internal Announcement: a memo to colleagues, not an ad. Include a Subject line, what is happening, who it serves, talking points and next steps. Keep the tone suited to coworkers. No hashtags. Don't invent owners or deadlines for next steps.
+
+Email: a marketing or sales email ready to send to a contact list. Start with a single `Subject: ...` line, followed by a blank line and a concise greeting using `{{name}}` (e.g. `Hi {{name}},`). Keep paragraphs short and scannable, include one clear CTA, and close cleanly. No hashtags. Don't invent prices, dates, or URLs — use clear placeholders like [CTA LINK] if needed.
 </channels>
 
 <priority>

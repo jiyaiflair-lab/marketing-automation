@@ -307,6 +307,78 @@ export function triggerDueLinkedInPosts() {
   })
 }
 
+export function fetchGmailStatus() {
+  return requestJson('/gmail/status')
+}
+
+export function getGmailAuthUrl(redirectUrl) {
+  const qs = redirectUrl ? `?redirect=${encodeURIComponent(redirectUrl)}` : ''
+  return requestJson(`/gmail/auth-url${qs}`)
+}
+
+export function disconnectGmail() {
+  return requestJson('/gmail/disconnect', {
+    method: 'POST',
+  })
+}
+
+export function sendGmailTestEmail({ toEmail, subject, body }) {
+  return requestJson('/gmail/test-send', {
+    method: 'POST',
+    body: JSON.stringify({ toEmail, subject, body }),
+  })
+}
+
+export function fetchEmailContacts({ tag = '', search = '', subscribedOnly = false } = {}) {
+  const params = new URLSearchParams()
+  if (tag.trim()) params.set('tag', tag.trim())
+  if (search.trim()) params.set('search', search.trim())
+  if (subscribedOnly) params.set('subscribed_only', 'true')
+  const qs = params.toString()
+  return requestJson(`/gmail/contacts${qs ? `?${qs}` : ''}`)
+}
+
+export function createEmailContact(payload) {
+  return requestJson('/gmail/contacts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateEmailContact(contactId, payload) {
+  return requestJson(`/gmail/contacts/${encodeURIComponent(contactId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteEmailContact(contactId) {
+  return requestJson(`/gmail/contacts/${encodeURIComponent(contactId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function importEmailContactsCsv({ csvText, defaultTags = [] }) {
+  return requestJson('/gmail/contacts/import', {
+    method: 'POST',
+    body: JSON.stringify({ csvText, defaultTags }),
+  })
+}
+
+export function sendContentEmail(contentId, { subject, targetTags } = {}) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/send-email`, {
+    method: 'POST',
+    body: JSON.stringify({
+      subject: subject || undefined,
+      targetTags: targetTags || undefined,
+    }),
+  })
+}
+
+export function fetchContentEmailSends(contentId) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/email-sends`)
+}
+
 export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())

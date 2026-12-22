@@ -139,3 +139,23 @@ def init_db():
                     "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS image_prompt TEXT"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS email_subject VARCHAR(300)"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS email_target_tags JSONB NOT NULL DEFAULT '[]'::jsonb"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS email_sent_count INTEGER NOT NULL DEFAULT 0"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS email_failed_count INTEGER NOT NULL DEFAULT 0"
+                )
+            )

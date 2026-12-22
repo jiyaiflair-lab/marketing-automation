@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { ContentFilterBar } from '../components/library/ContentFilterBar'
 import { ContentLibraryTable } from '../components/library/ContentLibraryTable'
@@ -19,6 +19,7 @@ import {
   publishContentToLinkedIn,
   revertContentToDraftOnBackend,
   scheduleContentOnBackend,
+  sendContentEmail,
 } from '../services/apiClient'
 import {
   deleteContent,
@@ -34,14 +35,22 @@ import { formatDisplayDateTime } from '../services/dateUtils'
  */
 export function ContentLibraryPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { isApprover, user } = useAuth()
   const { showToast } = useToast()
   const { contents, campaigns: storeCampaigns } = useContentStore()
   const { settings } = useSettingsStore()
 
-  const [searchQuery, setSearchQuery] = useState('')
+  const urlSearch = searchParams.get('search') || ''
+  const [searchQuery, setSearchQuery] = useState(urlSearch)
   const [platformFilter, setPlatformFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
+
+  useEffect(() => {
+    if (urlSearch) {
+      setSearchQuery(urlSearch)
+    }
+  }, [urlSearch])
   const [viewTarget, setViewTarget] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [editWarningTarget, setEditWarningTarget] = useState(null)
@@ -227,6 +236,31 @@ export function ContentLibraryPage() {
     }
   }
 
+  const handleSendEmail = async (item) => {
+    setRetryingId(item.content_id)
+    try {
+      const updated = await sendContentEmail(item.content_id)
+      upsertContent(updated, { syncBackend: false })
+      setViewTarget(updated)
+      showToast({
+        title: updated.status === 'Published' ? 'Email campaign sent' : 'Email send failed',
+        description:
+          updated.status === 'Published'
+            ? `Delivered to ${updated.emailSentCount || 0} recipient${updated.emailSentCount === 1 ? '' : 's'}${updated.emailFailedCount ? ` (${updated.emailFailedCount} failed)` : ''}.`
+            : updated.publishError || 'Unable to deliver email campaign via Gmail.',
+        type: updated.status === 'Published' ? 'success' : 'error',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Email send failed',
+        description: error?.message || 'Check your Gmail connection and contacts list.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
   const handleCreateNew = () => {
     setActiveCampaignId(null)
     navigate('/create')
@@ -339,11 +373,13 @@ export function ContentLibraryPage() {
         content={viewTarget}
         campaign={linkedCampaign}
         retrying={Boolean(viewTarget && retryingId === viewTarget.content_id)}
+        sendingEmail={Boolean(viewTarget && retryingId === viewTarget.content_id)}
         canManageLocked={isApprover}
         onClose={() => setViewTarget(null)}
         onEdit={handleRequestEdit}
         onMoveCampaign={handleOpenMoveCampaign}
         onRetryPublish={isApprover ? handleRetryPublish : undefined}
+        onSendEmail={isApprover ? handleSendEmail : undefined}
       />
 
       <MoveCampaignModal

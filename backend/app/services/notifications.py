@@ -65,6 +65,16 @@ EVENT_METADATA: dict[str, dict[str, str]] = {
         "preferenceKey": "failed",
         "severity": "error",
     },
+    "email_sent": {
+        "targetAudience": "team",
+        "preferenceKey": "published",
+        "severity": "success",
+    },
+    "email_send_failed": {
+        "targetAudience": "team",
+        "preferenceKey": "failed",
+        "severity": "error",
+    },
     "linkedin_token_expiring": {
         "targetAudience": "approvers",
         "preferenceKey": "linkedinExpiry",

@@ -19,6 +19,7 @@ export const TONES = [
 export const CHANNELS = [
   'LinkedIn',
   'Instagram',
+  'Email',
   'Internal Announcement',
 ]
 
@@ -43,6 +44,7 @@ export const APPROVAL_QUEUE_STATUSES = [
 export const PLATFORM_CHAR_GUIDANCE = {
   LinkedIn: 3000,
   Instagram: 2200,
+  Email: null,
   'Internal Announcement': null,
 }
 

@@ -1,7 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
-ALLOWED_CHANNELS = {"LinkedIn", "Instagram", "Internal Announcement"}
+ALLOWED_CHANNELS = {"LinkedIn", "Instagram", "Internal Announcement", "Email"}
 ALLOWED_TONES = {
     "Professional",
     "Friendly",
@@ -150,6 +150,10 @@ class ContentItemPayload(BaseModel):
     googleCalendarId: str | None = None
     linkedinPostId: str | None = None
     linkedinPostUrl: str | None = None
+    emailSubject: str | None = None
+    emailTargetTags: list[str] = Field(default_factory=list)
+    emailSentCount: int = 0
+    emailFailedCount: int = 0
     publishedAt: str | None = None
     publishError: str | None = None
     imageUrl: str | None = None
@@ -179,6 +183,10 @@ class ContentItemResponse(BaseModel):
     googleCalendarId: str | None = None
     linkedinPostId: str | None = None
     linkedinPostUrl: str | None = None
+    emailSubject: str | None = None
+    emailTargetTags: list[str] = Field(default_factory=list)
+    emailSentCount: int = 0
+    emailFailedCount: int = 0
     publishedAt: str | None = None
     publishError: str | None = None
     imageUrl: str | None = None
@@ -388,3 +396,86 @@ class NotificationSettingsResponse(BaseModel):
 class NotificationSettingsUpdateRequest(BaseModel):
     enabled: bool = True
     events: dict[str, bool] = Field(default_factory=dict)
+
+
+class GmailStatusResponse(BaseModel):
+    configured: bool
+    connected: bool
+    accountEmail: str | None = None
+    senderName: str | None = None
+    profilePicture: str | None = None
+    needsReconnect: bool = False
+
+
+class GmailAuthUrlResponse(BaseModel):
+    authUrl: str
+
+
+class GmailTestSendRequest(BaseModel):
+    toEmail: str = Field(..., min_length=3, max_length=255)
+    subject: str = Field(default="MarketFlow AI — Gmail test", min_length=1, max_length=300)
+    body: str = Field(
+        default="Hello {{name}},\n\nThis is a test email sent from MarketFlow AI via Gmail.",
+        min_length=1,
+    )
+
+
+class GmailSendDueResponse(BaseModel):
+    publishedCount: int = 0
+    failedCount: int = 0
+    processedIds: list[str] = Field(default_factory=list)
+
+
+class EmailContactPayload(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    name: str = Field(default="", max_length=160)
+    company: str = Field(default="", max_length=200)
+    tags: list[str] = Field(default_factory=list)
+    subscribed: bool = True
+
+
+class EmailContactUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=160)
+    company: str | None = Field(default=None, max_length=200)
+    tags: list[str] | None = None
+    subscribed: bool | None = None
+
+
+class EmailContactResponse(BaseModel):
+    contact_id: str
+    email: str
+    name: str = ""
+    company: str = ""
+    tags: list[str] = Field(default_factory=list)
+    subscribed: bool = True
+    unsubscribedAt: str | None = None
+    createdAt: str = ""
+
+
+class EmailContactsImportRequest(BaseModel):
+    csvText: str = Field(..., min_length=1)
+    defaultTags: list[str] = Field(default_factory=list)
+
+
+class EmailContactsImportResponse(BaseModel):
+    added: int = 0
+    updated: int = 0
+    skipped: int = 0
+    errors: list[str] = Field(default_factory=list)
+
+
+class EmailSendRecordResponse(BaseModel):
+    send_id: str
+    content_id: str
+    contact_id: str
+    recipientEmail: str
+    recipientName: str = ""
+    status: str
+    providerMessageId: str | None = None
+    error: str | None = None
+    sentAt: str | None = None
+
+
+class SendEmailCampaignRequest(BaseModel):
+    subject: str | None = Field(default=None, max_length=300)
+    targetTags: list[str] | None = None

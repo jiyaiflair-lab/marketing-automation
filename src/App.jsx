@@ -8,6 +8,7 @@ import { ApprovalQueuePage } from './pages/ApprovalQueuePage'
 import { AuditLogPage } from './pages/AuditLogPage'
 import { ContentCalendarPage } from './pages/ContentCalendarPage'
 import { ContentLibraryPage } from './pages/ContentLibraryPage'
+import { ContactsPage } from './pages/ContactsPage'
 import { CreateContentPage } from './pages/CreateContentPage'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
@@ -37,6 +38,7 @@ function AppRoutes() {
         <Route index element={<OverviewPage />} />
         <Route path="create" element={<CreateContentPage />} />
         <Route path="library" element={<ContentLibraryPage />} />
+        <Route path="contacts" element={<ContactsPage />} />
         <Route path="approvals" element={<ApprovalQueuePage />} />
         <Route path="calendar" element={<ContentCalendarPage />} />
         <Route path="audit-log" element={<AuditLogPage />} />

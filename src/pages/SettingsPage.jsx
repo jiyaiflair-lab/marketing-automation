@@ -26,11 +26,15 @@ import { useTheme } from '../context/ThemeContext'
 import { useToast } from '../context/ToastContext'
 import { normalizeTones } from '../data/briefOptions'
 import {
+  disconnectGmail,
   disconnectLinkedIn,
+  fetchGmailStatus,
   fetchLinkedInStatus,
   fetchNotificationSettings,
+  getGmailAuthUrl,
   getLinkedInAuthUrl,
   saveNotificationSettings,
+  sendGmailTestEmail,
 } from '../services/apiClient'
 import {
   getSettings,
@@ -92,6 +96,9 @@ export function SettingsPage() {
   const [activeSection, setActiveSection] = useState('settings-profile')
   const [linkedinStatus, setLinkedinStatus] = useState(null)
   const [linkedinLoading, setLinkedinLoading] = useState(false)
+  const [gmailStatus, setGmailStatus] = useState(null)
+  const [gmailLoading, setGmailLoading] = useState(false)
+  const [gmailTestSending, setGmailTestSending] = useState(false)
   const [notificationConfig, setNotificationConfig] = useState({
     configured: false,
     enabled: true,
@@ -133,14 +140,26 @@ export function SettingsPage() {
     }
   }, [])
 
+  const loadGmailConnection = useCallback(async () => {
+    try {
+      const data = await fetchGmailStatus()
+      setGmailStatus(data)
+    } catch {
+      // Backend offline or unavailable
+    }
+  }, [])
+
   useEffect(() => {
     loadLinkedInConnection()
+    loadGmailConnection()
     loadNotificationConfig()
-  }, [loadLinkedInConnection, loadNotificationConfig])
+  }, [loadLinkedInConnection, loadGmailConnection, loadNotificationConfig])
 
   useEffect(() => {
     const liFlag = searchParams.get('linkedin')
     const liError = searchParams.get('linkedin_error')
+    const gmailFlag = searchParams.get('gmail')
+    const gmailError = searchParams.get('gmail_error')
     if (liFlag === 'connected') {
       showToast({
         title: 'LinkedIn connected',
@@ -156,8 +175,83 @@ export function SettingsPage() {
         type: 'error',
       })
       setSearchParams({}, { replace: true })
+    } else if (gmailFlag === 'connected') {
+      showToast({
+        title: 'Gmail connected',
+        description: 'Approved Email campaigns can now be sent through Gmail.',
+        type: 'success',
+      })
+      setSearchParams({}, { replace: true })
+      loadGmailConnection()
+    } else if (gmailError) {
+      showToast({
+        title: 'Gmail connection failed',
+        description: gmailError,
+        type: 'error',
+      })
+      setSearchParams({}, { replace: true })
     }
-  }, [searchParams, setSearchParams, showToast, loadLinkedInConnection])
+  }, [searchParams, setSearchParams, showToast, loadLinkedInConnection, loadGmailConnection])
+
+  const handleConnectGmail = async () => {
+    setGmailLoading(true)
+    try {
+      const redirectUrl = `${window.location.origin}/settings`
+      const { authUrl } = await getGmailAuthUrl(redirectUrl)
+      if (!authUrl) {
+        throw new Error('Backend did not return a Gmail authorization URL.')
+      }
+      window.location.assign(authUrl)
+    } catch (error) {
+      setGmailLoading(false)
+      showToast({
+        title: 'Cannot start Gmail sign-in',
+        description: error?.message || 'Check Google OAuth credentials in backend/.env.',
+        type: 'error',
+      })
+    }
+  }
+
+  const handleDisconnectGmail = async () => {
+    setGmailLoading(true)
+    try {
+      const next = await disconnectGmail()
+      setGmailStatus(next)
+      showToast({
+        title: 'Gmail disconnected',
+        description: 'Email campaigns will not send until Gmail is reconnected.',
+        type: 'info',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Disconnect failed',
+        description: error?.message || 'Unable to disconnect Gmail.',
+        type: 'error',
+      })
+    } finally {
+      setGmailLoading(false)
+    }
+  }
+
+  const handleSendGmailTest = async (toEmail) => {
+    setGmailTestSending(true)
+    try {
+      await sendGmailTestEmail({ toEmail })
+      showToast({
+        title: 'Test email sent',
+        description: `Check ${toEmail} for your test message from MarketFlow AI.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Test email failed',
+        description: error?.message || 'Unable to send test email via Gmail.',
+        type: 'error',
+      })
+    } finally {
+      setGmailTestSending(false)
+    }
+  }
 
   const handleConnectLinkedIn = async () => {
     setLinkedinLoading(true)
@@ -443,9 +537,15 @@ export function SettingsPage() {
         <IntegrationsSection
           linkedinStatus={linkedinStatus}
           loading={linkedinLoading}
+          gmailStatus={gmailStatus}
+          gmailLoading={gmailLoading}
+          gmailTestSending={gmailTestSending}
           canManage={isApprover}
           onConnectLinkedIn={handleConnectLinkedIn}
           onDisconnectLinkedIn={handleDisconnectLinkedIn}
+          onConnectGmail={handleConnectGmail}
+          onDisconnectGmail={handleDisconnectGmail}
+          onSendGmailTest={handleSendGmailTest}
         />
 
         {isApprover && <TeamSection currentUser={user} />}
