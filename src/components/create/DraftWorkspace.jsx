@@ -16,6 +16,7 @@ export function DraftWorkspace({
   canManageLocked = true,
   imageConfigured = true,
   generatingImageId = null,
+  submittingContentId = null,
   onTitleChange,
   onTextChange,
   onRegenerate,
@@ -46,6 +47,7 @@ export function DraftWorkspace({
       canManageLocked={canManageLocked}
       imageConfigured={imageConfigured}
       isGeneratingImage={generatingImageId === draft.content_id}
+      isSubmittingApproval={submittingContentId === draft.content_id}
       onTitleChange={onTitleChange}
       onTextChange={onTextChange}
       onRegenerate={onRegenerate}

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Check,
   Edit3,
+  ExternalLink,
   ImagePlus,
   Loader2,
   MessageSquareWarning,
@@ -34,6 +36,7 @@ export function DraftCard({
   canManageLocked = true,
   imageConfigured = true,
   isGeneratingImage = false,
+  isSubmittingApproval = false,
   onTitleChange,
   onTextChange,
   onRegenerate,
@@ -43,15 +46,19 @@ export function DraftCard({
   onSubmitApproval,
   onRequestUnlockForEdit,
 }) {
-  const isApprovedOrScheduled =
+  const isLockedStatus =
+    draft.status === 'Pending Approval' ||
     draft.status === 'Approved' ||
     draft.status === 'Scheduled' ||
     draft.status === 'Publishing' ||
     draft.status === 'Published'
   const isCreatorPendingLock = !canManageLocked && draft.status === 'Pending Approval'
-  const isLockedStatus = isApprovedOrScheduled || isCreatorPendingLock
+  const isApproverPendingLock = canManageLocked && draft.status === 'Pending Approval'
   const canUnlock =
-    (draft.status === 'Approved' || draft.status === 'Scheduled') && canManageLocked
+    (draft.status === 'Pending Approval' ||
+      draft.status === 'Approved' ||
+      draft.status === 'Scheduled') &&
+    canManageLocked
   const [isEditing, setIsEditing] = useState(isHighlighted && !isLockedStatus)
   const [imagePromptOpen, setImagePromptOpen] = useState(false)
   const [customPrompt, setCustomPrompt] = useState('')
@@ -359,29 +366,43 @@ export function DraftCard({
                 ? 'Published posts are locked.'
                 : isCreatorPendingLock
                   ? 'Locked while awaiting Approver review.'
-                  : canUnlock
-                    ? 'Locked — unlock to return to Draft for editing.'
-                    : `Locked (${draft.status}) — only Approvers can unlock.`}
+                  : isApproverPendingLock
+                    ? 'Awaiting Approver review — edit in Approval Queue or unlock to Draft.'
+                    : canUnlock
+                      ? 'Locked — unlock to return to Draft for editing.'
+                      : `Locked (${draft.status}) — only Approvers can unlock.`}
             </span>
-            {canUnlock && (
-              <button
-                type="button"
-                onClick={handleRequestEdit}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                Unlock & Edit
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isApproverPendingLock && (
+                <Link
+                  to={`/approvals?contentId=${encodeURIComponent(draft.content_id)}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Review in Queue
+                </Link>
+              )}
+              {canUnlock && (
+                <button
+                  type="button"
+                  onClick={handleRequestEdit}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Unlock & Edit
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={isSubmittingApproval}
                 onClick={handleRequestEdit}
                 className={[
-                  'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                   isEditing
                     ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
@@ -402,8 +423,9 @@ export function DraftCard({
 
               <button
                 type="button"
+                disabled={isSubmittingApproval}
                 onClick={() => onRegenerate(draft)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 Regenerate
@@ -413,11 +435,12 @@ export function DraftCard({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={isSubmittingApproval}
                 onClick={() => {
                   setIsEditing(false)
                   onSaveDraft(draft)
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <Save className="h-3.5 w-3.5" />
                 Save Draft
@@ -425,16 +448,26 @@ export function DraftCard({
 
               <button
                 type="button"
+                disabled={isSubmittingApproval}
                 onClick={() => {
                   setIsEditing(false)
                   onSubmitApproval(draft)
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Send className="h-3.5 w-3.5" />
-                {draft.status === 'Changes Requested'
-                  ? 'Resubmit for Approval'
-                  : 'Submit for Approval'}
+                {isSubmittingApproval ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Submitting...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    {draft.status === 'Changes Requested'
+                      ? 'Resubmit for Approval'
+                      : 'Submit for Approval'}
+                  </>
+                )}
               </button>
             </div>
           </>

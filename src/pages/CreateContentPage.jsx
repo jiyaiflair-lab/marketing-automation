@@ -86,6 +86,7 @@ export function CreateContentPage() {
   const [unlockedContentId, setUnlockedContentId] = useState(null)
   const [imageConfig, setImageConfig] = useState({ configured: true })
   const [generatingImageId, setGeneratingImageId] = useState(null)
+  const [submittingContentId, setSubmittingContentId] = useState(null)
 
   const idempotencyKeyRef = useRef(createId('idem'))
   const pollTimerRef = useRef(null)
@@ -636,6 +637,10 @@ export function CreateContentPage() {
   }
 
   const handleSubmitForApproval = async (draft) => {
+    if (submittingContentId === draft.content_id || draft.status === 'Pending Approval') {
+      return
+    }
+    setSubmittingContentId(draft.content_id)
     const campaignTitle = brief.campaignName?.trim() || draft.campaignName
     const localUpdated = submitContentForApproval(
       {
@@ -671,6 +676,8 @@ export function CreateContentPage() {
         description: error?.message || 'Unable to save Pending Approval status to PostgreSQL.',
         type: 'error',
       })
+    } finally {
+      setSubmittingContentId((prev) => (prev === draft.content_id ? null : prev))
     }
   }
 
@@ -783,6 +790,7 @@ export function CreateContentPage() {
         canManageLocked={isApprover}
         imageConfigured={imageConfig?.configured !== false}
         generatingImageId={generatingImageId}
+        submittingContentId={submittingContentId}
         onTitleChange={handleDraftTitleChange}
         onTextChange={handleDraftTextChange}
         onRegenerate={handleRequestRegenerate}
@@ -806,7 +814,11 @@ export function CreateContentPage() {
       <ConfirmDialog
         isOpen={Boolean(unlockEditTarget)}
         title={`Edit ${unlockEditTarget?.status?.toLowerCase() || ''} content?`}
-        message={`Editing ${unlockEditTarget?.status?.toLowerCase() || 'this'} content will return it to Draft status and remove its schedule. Continue?`}
+        message={
+          unlockEditTarget?.scheduledAt
+            ? `Editing ${unlockEditTarget?.status?.toLowerCase() || 'this'} content will return it to Draft status and remove its schedule. Continue?`
+            : `Editing ${unlockEditTarget?.status?.toLowerCase() || 'this'} content will return it to Draft status. Continue?`
+        }
         confirmLabel="Return to Draft & Edit"
         variant="warning"
         onConfirm={handleConfirmUnlockEdit}
