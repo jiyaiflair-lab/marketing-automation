@@ -61,7 +61,7 @@ EVENT_METADATA: dict[str, dict[str, str]] = {
         "severity": "success",
     },
     "linkedin_publish_failed": {
-        "targetAudience": "both",
+        "targetAudience": "team",
         "preferenceKey": "failed",
         "severity": "error",
     },

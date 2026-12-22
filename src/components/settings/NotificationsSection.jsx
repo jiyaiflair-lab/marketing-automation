@@ -55,9 +55,9 @@ const NOTIFICATION_ITEMS = [
   {
     key: 'failed',
     label: 'LinkedIn Publish Failed',
-    description: 'Alert both channels immediately when a LinkedIn post fails to publish.',
-    channelLabel: 'Both Channels',
-    channelTone: 'both',
+    description: 'Alert the team immediately when a LinkedIn post fails to publish.',
+    channelLabel: 'Team Channel',
+    channelTone: 'team',
   },
   {
     key: 'linkedinExpiry',

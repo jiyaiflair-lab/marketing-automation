@@ -212,7 +212,7 @@ def test_workflow_events_route_to_team_and_approvers_channels(
         assert app_evt["targetAudience"] == "team"
         assert app_evt["message"].startswith(":white_check_mark: *")
 
-        # 4. LinkedIn publish failure -> Both channels; success -> Team channel
+        # 4. LinkedIn publish failure -> Team channel; success -> Team channel
         monkeypatch.setattr(
             linkedin_service,
             "publish_text_post_to_linkedin",
@@ -223,9 +223,9 @@ def test_workflow_events_route_to_team_and_approvers_channels(
         assert fail_resp.json()["status"] == "Failed"
         fail_evt = delivered[-1][2]
         assert fail_evt["event"] == "linkedin_publish_failed"
-        assert fail_evt["targetAudience"] == "both"
+        assert fail_evt["targetAudience"] == "team"
         assert fail_evt["notifyTeamChannel"] is True
-        assert fail_evt["notifyApproversChannel"] is True
+        assert fail_evt["notifyApproversChannel"] is False
         assert "Token revoked" in fail_evt["error"]
         assert fail_evt["message"].startswith(":rotating_light: *")
         assert "*Error:* Token revoked" in fail_evt["message"]
