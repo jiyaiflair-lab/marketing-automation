@@ -174,6 +174,16 @@ export function generatePostImageOnBackend(contentId, { prompt = null, style = '
   })
 }
 
+export function uploadPostImageOnBackend(contentId, { imageData, filename = 'custom-image.png' }) {
+  return requestJson(`/content/${encodeURIComponent(contentId)}/upload-image`, {
+    method: 'POST',
+    body: JSON.stringify({
+      imageData,
+      filename,
+    }),
+  })
+}
+
 export function removePostImageOnBackend(contentId) {
   return requestJson(`/content/${encodeURIComponent(contentId)}/image`, {
     method: 'DELETE',

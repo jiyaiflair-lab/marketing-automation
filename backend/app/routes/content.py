@@ -21,6 +21,7 @@ from ..schemas import (
     MoveContentCampaignRequest,
     RegenerateDraftRequest,
     ScheduleContentRequest,
+    UploadImageRequest,
 )
 from ..services.ai_router import has_configured_ai_provider
 from ..services.auth import get_current_user, require_approver, resolve_approver
@@ -39,6 +40,7 @@ from ..services.image_generator import (
     get_channel_dimensions,
     get_image_mode,
     is_cloudflare_image_configured,
+    process_uploaded_image,
     save_generated_image,
 )
 from ..services.linkedin import (
@@ -897,6 +899,64 @@ def generate_post_image(
             "actor": current_user.name,
             "action": "Generated post image",
             "note": prompt[:140],
+            "createdAt": _display_datetime(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    ]
+
+    db.commit()
+    db.refresh(item)
+    return content_to_response(item)
+
+
+@router.post("/{content_id}/upload-image", response_model=ContentItemResponse)
+def upload_post_image(
+    content_id: str,
+    payload: UploadImageRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Uploads and attaches a custom user image to a content item."""
+    item = db.get(ContentItem, content_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Content item '{content_id}' was not found.",
+        )
+    if item.status == "Published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Published posts cannot be modified.",
+        )
+    if current_user.role != "approver" and item.status in LOCKED_FOR_CREATOR_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Creators cannot upload images while status is '{item.status}'.",
+        )
+
+    try:
+        image_bytes, mime_type = process_uploaded_image(payload.imageData)
+    except ImageGenerationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    if item.image_url:
+        delete_media_file(item.image_url)
+
+    new_image_url = save_generated_image(item.content_id, image_bytes, mime_type)
+    safe_name = (payload.filename or "custom-image").strip()[:120]
+
+    item.image_url = new_image_url
+    item.image_prompt = None
+    item.activity_history = [
+        *(item.activity_history or []),
+        {
+            "id": f"act-{uuid.uuid4().hex[:8]}",
+            "actor": current_user.name,
+            "action": "Uploaded custom image",
+            "note": safe_name,
             "createdAt": _display_datetime(),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         },

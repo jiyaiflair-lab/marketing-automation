@@ -22,6 +22,7 @@ export function DraftWorkspace({
   onEmailFieldsChange,
   onRegenerate,
   onGenerateImage,
+  onUploadImage,
   onRemoveImage,
   onSaveDraft,
   onSubmitApproval,
@@ -55,6 +56,7 @@ export function DraftWorkspace({
       onEmailFieldsChange={onEmailFieldsChange}
       onRegenerate={onRegenerate}
       onGenerateImage={onGenerateImage}
+      onUploadImage={onUploadImage}
       onRemoveImage={onRemoveImage}
       onSaveDraft={onSaveDraft}
       onSubmitApproval={onSubmitApproval}

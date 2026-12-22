@@ -395,6 +395,62 @@ def save_generated_image(content_id: str, image_bytes: bytes, mime_type: str) ->
     return f"/api/media/{filename}"
 
 
+MAX_UPLOAD_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_IMAGE_DIMENSION = 2048
+
+
+def process_uploaded_image(image_data: str) -> tuple[bytes, str]:
+    """Validates and normalizes a user-uploaded base64/data-URL image."""
+    raw = (image_data or "").strip()
+    if "," in raw and raw.lower().startswith("data:"):
+        header, b64_part = raw.split(",", 1)
+        if not header.lower().startswith("data:image/"):
+            raise ImageGenerationError("Uploaded file must be an image (PNG, JPEG, WebP, or GIF).")
+    else:
+        b64_part = raw
+
+    try:
+        decoded = base64.b64decode(b64_part, validate=True)
+    except Exception as exc:
+        raise ImageGenerationError("Invalid base64 image data.") from exc
+
+    if not decoded:
+        raise ImageGenerationError("Uploaded image file is empty.")
+    if len(decoded) > MAX_UPLOAD_IMAGE_BYTES:
+        raise ImageGenerationError("Image must be 8 MB or smaller.")
+
+    try:
+        with Image.open(io.BytesIO(decoded)) as img:
+            img_format = (img.format or "").upper()
+            if img_format not in ("PNG", "JPEG", "JPG", "WEBP", "GIF"):
+                raise ImageGenerationError(
+                    "Unsupported image format. Upload a PNG, JPEG, WebP, or GIF image."
+                )
+            img = ImageOps.exif_transpose(img)
+            if max(img.size) > MAX_UPLOAD_IMAGE_DIMENSION:
+                img.thumbnail((MAX_UPLOAD_IMAGE_DIMENSION, MAX_UPLOAD_IMAGE_DIMENSION))
+
+            out = io.BytesIO()
+            if img_format in ("JPEG", "JPG"):
+                if img.mode in ("RGBA", "LA", "P"):
+                    img = img.convert("RGB")
+                img.save(out, format="JPEG", quality=90, optimize=True)
+                return out.getvalue(), "image/jpeg"
+            if img_format == "WEBP":
+                if img.mode not in ("RGB", "RGBA"):
+                    img = img.convert("RGBA")
+                img.save(out, format="WEBP", quality=90)
+                return out.getvalue(), "image/webp"
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA")
+            img.save(out, format="PNG", optimize=True)
+            return out.getvalue(), "image/png"
+    except ImageGenerationError:
+        raise
+    except Exception as exc:
+        raise ImageGenerationError("Could not read uploaded image. Try another PNG, JPEG, or WebP file.") from exc
+
+
 def resolve_media_path(filename_or_url: str | None) -> Path | None:
     if not filename_or_url:
         return None

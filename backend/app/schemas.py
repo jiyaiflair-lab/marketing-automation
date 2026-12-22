@@ -253,6 +253,11 @@ class GenerateImageRequest(BaseModel):
     aspectRatio: Literal["landscape", "square", "portrait"] | None = None
 
 
+class UploadImageRequest(BaseModel):
+    imageData: str = Field(..., min_length=10)
+    filename: str = Field(default="custom-image.png", max_length=255)
+
+
 class ImageConfigStatusResponse(BaseModel):
     configured: bool
     model: str

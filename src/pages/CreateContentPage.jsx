@@ -18,6 +18,7 @@ import {
   revertContentToDraftOnBackend,
   saveCampaignToBackend,
   triggerContentGeneration,
+  uploadPostImageOnBackend,
   upsertContentOnBackend,
 } from '../services/apiClient'
 import {
@@ -740,6 +741,57 @@ export function CreateContentPage() {
     }
   }
 
+  const handleUploadImage = async (draft, file) => {
+    const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+    if (!allowed.includes(file.type)) {
+      showToast({
+        title: 'Unsupported file type',
+        description: 'Please upload a PNG, JPEG, WebP, or GIF image.',
+        type: 'error',
+      })
+      return
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      showToast({
+        title: 'Image too large',
+        description: 'Please upload an image 8 MB or smaller.',
+        type: 'error',
+      })
+      return
+    }
+
+    setGeneratingImageId(draft.content_id)
+    try {
+      const imageData = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('Could not read the selected file.'))
+        reader.readAsDataURL(file)
+      })
+      const updated = await uploadPostImageOnBackend(draft.content_id, {
+        imageData,
+        filename: file.name,
+      })
+      upsertContent(updated, { syncBackend: false })
+      setDrafts((prev) =>
+        prev.map((item) => (item.content_id === updated.content_id ? updated : item))
+      )
+      showToast({
+        title: 'Custom image uploaded',
+        description: `Attached "${file.name}" to your ${updated.platform} draft.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Image upload failed',
+        description: error?.message || 'Unable to upload custom image.',
+        type: 'error',
+      })
+    } finally {
+      setGeneratingImageId(null)
+    }
+  }
+
   const handleRemoveImage = async (draft) => {
     setGeneratingImageId(draft.content_id)
     try {
@@ -806,6 +858,7 @@ export function CreateContentPage() {
         onEmailFieldsChange={handleDraftEmailFieldsChange}
         onRegenerate={handleRequestRegenerate}
         onGenerateImage={handleGenerateImage}
+        onUploadImage={handleUploadImage}
         onRemoveImage={handleRemoveImage}
         onSaveDraft={handleSaveDraftCard}
         onSubmitApproval={handleSubmitForApproval}
