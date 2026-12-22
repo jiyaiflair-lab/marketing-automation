@@ -489,3 +489,86 @@ class EmailSendRecordResponse(BaseModel):
 class SendEmailCampaignRequest(BaseModel):
     subject: str | None = Field(default=None, max_length=300)
     targetTags: list[str] | None = None
+
+
+class IdeationSourceStatusItem(BaseModel):
+    id: str
+    label: str
+    configured: bool
+    requiresKey: bool = True
+    envKey: str | None = None
+
+
+class IdeationContext(BaseModel):
+    niche: str = Field(default="", max_length=300)
+    audience: str = Field(default="", max_length=300)
+    objective: str = Field(default="", max_length=120)
+    channels: list[str] = Field(default_factory=list)
+    region: str = Field(default="US", max_length=8)
+
+
+class IdeationIdea(BaseModel):
+    id: str = ""
+    title: str
+    channel: str = "LinkedIn"
+    hook: str = ""
+    angle: str = ""
+    whyTrending: str = ""
+    format: str = ""
+    cta: str = ""
+    sourceUrls: list[str] = Field(default_factory=list)
+
+
+class IdeationSourceItem(BaseModel):
+    title: str
+    url: str
+    source: str
+    snippet: str = ""
+    publishedAt: str | None = None
+
+
+class IdeationMessageResponse(BaseModel):
+    message_id: str
+    session_id: str
+    role: Literal["user", "assistant"]
+    content: str
+    ideas: list[IdeationIdea] = Field(default_factory=list)
+    sources: list[IdeationSourceItem] = Field(default_factory=list)
+    provider: str | None = None
+    createdAt: str = ""
+
+
+class IdeationSessionSummaryResponse(BaseModel):
+    session_id: str
+    title: str
+    context: IdeationContext = Field(default_factory=IdeationContext)
+    messageCount: int = 0
+    createdAt: str = ""
+    updatedAt: str = ""
+
+
+class IdeationSessionDetailResponse(BaseModel):
+    session: IdeationSessionSummaryResponse
+    messages: list[IdeationMessageResponse] = Field(default_factory=list)
+
+
+class CreateIdeationSessionRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    context: IdeationContext = Field(default_factory=IdeationContext)
+
+
+class IdeationChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    context: IdeationContext | None = None
+    fetchTrends: bool = True
+
+
+class IdeationChatResponse(BaseModel):
+    session: IdeationSessionSummaryResponse
+    userMessage: IdeationMessageResponse
+    assistantMessage: IdeationMessageResponse
+
+
+class IdeationIdeaToCampaignRequest(BaseModel):
+    idea: IdeationIdea
+    context: IdeationContext = Field(default_factory=IdeationContext)

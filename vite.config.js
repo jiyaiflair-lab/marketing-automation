@@ -31,6 +31,10 @@ const proxyConfig = {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,
   },
+  '/api/ideation': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
   '/api/campaigns': {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,

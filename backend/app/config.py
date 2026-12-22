@@ -76,6 +76,16 @@ BACKEND_PUBLIC_URL = os.getenv(
     "http://localhost:8000",
 ).strip().rstrip("/")
 
+# Content Ideation Bot — Live Trend & Search APIs (all optional; Gemini Search Grounding + Google Trends RSS work with zero new keys)
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
+SERPER_API_KEY = os.getenv("SERPER_API_KEY", "").strip()
+GNEWS_API_KEY = os.getenv("GNEWS_API_KEY", "").strip()
+YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
+IDEATION_MAX_SOURCES = max(3, min(20, int(os.getenv("IDEATION_MAX_SOURCES", "8"))))
+IDEATION_TREND_TIMEOUT_SECONDS = max(
+    2.0, float(os.getenv("IDEATION_TREND_TIMEOUT_SECONDS", "8.0"))
+)
+
 AUTH_SECRET_KEY = os.getenv(
     "AUTH_SECRET_KEY",
     "marketflow-dev-secret-change-in-production",

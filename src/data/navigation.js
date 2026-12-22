@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   CalendarDays,
   History,
+  Lightbulb,
   Settings,
   Users,
 } from 'lucide-react'
@@ -14,6 +15,11 @@ export const NAV_ITEMS = [
     label: 'Overview',
     path: '/',
     icon: LayoutDashboard,
+  },
+  {
+    label: 'Ideation Bot',
+    path: '/ideation',
+    icon: Lightbulb,
   },
   {
     label: 'Create Content',

@@ -10,6 +10,7 @@ import { ContentCalendarPage } from './pages/ContentCalendarPage'
 import { ContentLibraryPage } from './pages/ContentLibraryPage'
 import { ContactsPage } from './pages/ContactsPage'
 import { CreateContentPage } from './pages/CreateContentPage'
+import { IdeationBotPage } from './pages/IdeationBotPage'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -36,6 +37,7 @@ function AppRoutes() {
     <Routes>
       <Route element={<AppLayout />}>
         <Route index element={<OverviewPage />} />
+        <Route path="ideation" element={<IdeationBotPage />} />
         <Route path="create" element={<CreateContentPage />} />
         <Route path="library" element={<ContentLibraryPage />} />
         <Route path="contacts" element={<ContactsPage />} />

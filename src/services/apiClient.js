@@ -399,6 +399,45 @@ export function markContentPublished(contentId, { postUrl = '', note = '' } = {}
   })
 }
 
+export function fetchIdeationSourcesStatus() {
+  return requestJson('/ideation/sources-status')
+}
+
+export function fetchIdeationSessions() {
+  return requestJson('/ideation/sessions')
+}
+
+export function createIdeationSession(context = {}) {
+  return requestJson('/ideation/sessions', {
+    method: 'POST',
+    body: JSON.stringify({ context }),
+  })
+}
+
+export function fetchIdeationSessionDetail(sessionId) {
+  return requestJson(`/ideation/sessions/${encodeURIComponent(sessionId)}`)
+}
+
+export function deleteIdeationSession(sessionId) {
+  return requestJson(`/ideation/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function sendIdeationMessage(sessionId, { message, context, fetchTrends = true }) {
+  return requestJson(`/ideation/sessions/${encodeURIComponent(sessionId)}/chat`, {
+    method: 'POST',
+    body: JSON.stringify({ message, context, fetchTrends }),
+  })
+}
+
+export function convertIdeaToCampaign({ idea, context }) {
+  return requestJson('/ideation/ideas/to-campaign', {
+    method: 'POST',
+    body: JSON.stringify({ idea, context }),
+  })
+}
+
 export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())
