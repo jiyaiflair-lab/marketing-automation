@@ -178,3 +178,20 @@ class OAuthState(Base):
     provider: Mapped[str] = mapped_column(String(32), nullable=False, default="google")
     frontend_redirect: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class NotificationSettings(Base):
+    __tablename__ = "notification_settings"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    webhook_url: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    webhook_secret: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    events: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+    last_expiry_alert_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_expiry_alert_kind: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )

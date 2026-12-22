@@ -28,7 +28,9 @@ import { normalizeTones } from '../data/briefOptions'
 import {
   disconnectLinkedIn,
   fetchLinkedInStatus,
+  fetchNotificationSettings,
   getLinkedInAuthUrl,
+  saveNotificationSettings,
 } from '../services/apiClient'
 import {
   getSettings,
@@ -90,6 +92,36 @@ export function SettingsPage() {
   const [activeSection, setActiveSection] = useState('settings-profile')
   const [linkedinStatus, setLinkedinStatus] = useState(null)
   const [linkedinLoading, setLinkedinLoading] = useState(false)
+  const [notificationConfig, setNotificationConfig] = useState({
+    configured: false,
+    enabled: true,
+    events: {
+      draftsGenerated: true,
+      submitted: true,
+      approved: true,
+      rejected: true,
+      changesRequested: true,
+      scheduled: true,
+      published: true,
+      failed: true,
+      linkedinExpiry: true,
+    },
+  })
+  const [savingNotifications, setSavingNotifications] = useState(false)
+
+  const loadNotificationConfig = useCallback(async () => {
+    try {
+      const data = await fetchNotificationSettings()
+      setNotificationConfig((prev) => ({
+        ...prev,
+        configured: Boolean(data.configured),
+        enabled: data.enabled !== false,
+        events: { ...prev.events, ...(data.events || {}) },
+      }))
+    } catch {
+      // Ignore if offline
+    }
+  }, [])
 
   const loadLinkedInConnection = useCallback(async () => {
     try {
@@ -103,7 +135,8 @@ export function SettingsPage() {
 
   useEffect(() => {
     loadLinkedInConnection()
-  }, [loadLinkedInConnection])
+    loadNotificationConfig()
+  }, [loadLinkedInConnection, loadNotificationConfig])
 
   useEffect(() => {
     const liFlag = searchParams.get('linkedin')
@@ -239,6 +272,37 @@ export function SettingsPage() {
     })
   }
 
+  const handleSaveNotificationConfig = async () => {
+    setSavingNotifications(true)
+    try {
+      const updated = await saveNotificationSettings({
+        enabled: notificationConfig.enabled,
+        events: notificationConfig.events,
+      })
+      setNotificationConfig((prev) => ({
+        ...prev,
+        configured: Boolean(updated.configured),
+        enabled: updated.enabled !== false,
+        events: { ...prev.events, ...(updated.events || {}) },
+      }))
+      showToast({
+        title: 'Notification preferences saved',
+        description: updated.enabled
+          ? 'Slack notification routing is enabled.'
+          : 'Slack notifications were paused.',
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Could not save notifications',
+        description: error?.message || 'Unable to update notification settings.',
+        type: 'error',
+      })
+    } finally {
+      setSavingNotifications(false)
+    }
+  }
+
   const handleSave = async (e) => {
     e.preventDefault()
     const validationErrors = validateSettings(formState)
@@ -265,6 +329,13 @@ export function SettingsPage() {
         appearance: { themeMode },
       })
       setFormState(saved)
+      if (isApprover) {
+        await saveNotificationSettings({
+          enabled: notificationConfig.enabled,
+          events: notificationConfig.events,
+        })
+        await loadNotificationConfig()
+      }
       showToast({
         title: 'Settings saved',
         description: 'Your profile, workspace, and content defaults were updated.',
@@ -391,8 +462,19 @@ export function SettingsPage() {
         />
 
         <NotificationsSection
-          notifications={formState.notifications}
-          onToggle={(key, value) => updateSectionField('notifications', key, value)}
+          config={notificationConfig}
+          canManage={isApprover}
+          saving={savingNotifications}
+          onConfigChange={(patch) =>
+            setNotificationConfig((prev) => ({ ...prev, ...patch }))
+          }
+          onEventToggle={(key, value) =>
+            setNotificationConfig((prev) => ({
+              ...prev,
+              events: { ...prev.events, [key]: value },
+            }))
+          }
+          onSaveConfig={handleSaveNotificationConfig}
         />
 
         <AboutSection />

@@ -25,6 +25,7 @@ from ..services.linkedin import (
     is_linkedin_oauth_configured,
     publish_due_linkedin_posts,
 )
+from ..services.notifications import notify_linkedin_expiry_if_needed
 
 router = APIRouter(prefix="/api/linkedin", tags=["linkedin"])
 
@@ -54,6 +55,13 @@ def linkedin_status(
 
     days_until_expiry, expiring_soon = (
         (0, False) if needs_reconnect else get_token_expiry_details(conn)
+    )
+    notify_linkedin_expiry_if_needed(
+        db,
+        member_name=conn.member_name,
+        days_until=days_until_expiry,
+        expiring_soon=expiring_soon,
+        needs_reconnect=needs_reconnect,
     )
 
     return LinkedInStatusResponse(

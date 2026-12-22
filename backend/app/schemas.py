@@ -376,3 +376,15 @@ class AuditLogSummaryResponse(BaseModel):
 class AuditLogResponse(BaseModel):
     entries: list[AuditLogEntryResponse] = Field(default_factory=list)
     summary: AuditLogSummaryResponse = Field(default_factory=AuditLogSummaryResponse)
+
+
+class NotificationSettingsResponse(BaseModel):
+    configured: bool = False
+    enabled: bool = True
+    events: dict[str, bool] = Field(default_factory=dict)
+    updatedAt: str | None = None
+
+
+class NotificationSettingsUpdateRequest(BaseModel):
+    enabled: bool = True
+    events: dict[str, bool] = Field(default_factory=dict)

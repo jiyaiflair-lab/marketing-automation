@@ -39,6 +39,10 @@ const proxyConfig = {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,
   },
+  '/api/notifications': {
+    target: 'http://127.0.0.1:8000',
+    changeOrigin: true,
+  },
   '/api/health': {
     target: 'http://127.0.0.1:8000',
     changeOrigin: true,

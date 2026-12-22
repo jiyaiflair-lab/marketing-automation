@@ -20,6 +20,7 @@ from .routes.campaigns import router as campaigns_router
 from .routes.content import router as content_router
 from .routes.google_calendar import router as google_calendar_router
 from .routes.linkedin import router as linkedin_router
+from .routes.notifications import router as notifications_router
 from .services.image_generator import read_media_file
 from .services.linkedin import publish_due_linkedin_posts
 
@@ -99,3 +100,4 @@ app.include_router(approvals_router)
 app.include_router(audit_router)
 app.include_router(google_calendar_router)
 app.include_router(linkedin_router)
+app.include_router(notifications_router)

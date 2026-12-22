@@ -66,6 +66,13 @@ MEDIA_DIR = BASE_DIR / "media" / "generated"
 
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").strip().rstrip("/")
 
+# Optional default n8n Webhook defaults (can also be configured in Settings -> Notifications)
+N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "").strip()
+N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET", "").strip()
+NOTIFICATION_TIMEOUT_SECONDS = max(
+    1.0, float(os.getenv("NOTIFICATION_TIMEOUT_SECONDS", "5.0"))
+)
+
 FRONTEND_ORIGINS = [
     origin.strip()
     for origin in os.getenv(

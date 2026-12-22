@@ -13,6 +13,7 @@ from ..schemas import (
     ReassignApproverRequest,
 )
 from ..services.auth import get_current_user, require_approver, resolve_approver
+from ..services.notifications import dispatch_notification
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -226,6 +227,36 @@ def review_approval_item(
 
     db.commit()
     db.refresh(item)
+    if payload.decision == "approve":
+        dispatch_notification(
+            db,
+            "content_approved",
+            headline=f"Approved: {item.title}",
+            summary=f"{actor} approved \"{item.title}\" ({item.platform}) — ready to schedule.",
+            item=item,
+            actor=actor,
+            comment=comment_text,
+        )
+    elif payload.decision == "reject":
+        dispatch_notification(
+            db,
+            "content_rejected",
+            headline=f"Rejected: {item.title}",
+            summary=f"{actor} rejected \"{item.title}\" ({item.platform}): {comment_text}",
+            item=item,
+            actor=actor,
+            comment=comment_text,
+        )
+    elif payload.decision == "request_changes":
+        dispatch_notification(
+            db,
+            "changes_requested",
+            headline=f"Changes requested: {item.title}",
+            summary=f"{actor} requested changes on \"{item.title}\": {comment_text}",
+            item=item,
+            actor=actor,
+            comment=comment_text,
+        )
     return content_to_response(item)
 
 

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..models import ContentItem, LinkedInConnection, OAuthState
+from .notifications import dispatch_notification, notify_linkedin_expiry_if_needed
 from .image_generator import read_media_file
 
 logger = logging.getLogger(__name__)
@@ -521,6 +522,15 @@ def publish_content_item_to_linkedin(
         ]
         db.commit()
         db.refresh(item)
+        dispatch_notification(
+            db,
+            "linkedin_published",
+            headline=f"Published to LinkedIn: {item.title}",
+            summary=f"{actor} published \"{item.title}\" to LinkedIn.",
+            item=item,
+            actor=actor,
+            linkedin_post_url=item.linkedin_post_url,
+        )
         return item
     except Exception as exc:
         logger.warning("LinkedIn publish failed for %s: %s", content_id, exc)
@@ -539,6 +549,15 @@ def publish_content_item_to_linkedin(
         ]
         db.commit()
         db.refresh(item)
+        dispatch_notification(
+            db,
+            "linkedin_publish_failed",
+            headline=f"LinkedIn publish failed: {item.title}",
+            summary=f"Publishing \"{item.title}\" failed: {exc}",
+            item=item,
+            actor=actor,
+            error=str(exc),
+        )
         return item
 
 
@@ -568,6 +587,21 @@ def publish_due_linkedin_posts(
                 for item in candidates
                 if is_scheduled_post_due(item, now_utc=now_utc)
             ]
+            conn = get_connection(db)
+            if conn:
+                needs_reconnect = is_connection_expired(conn) and not (
+                    conn.refresh_token and is_linkedin_oauth_configured()
+                )
+                days_until, expiring_soon = (
+                    (0, False) if needs_reconnect else get_token_expiry_details(conn)
+                )
+                notify_linkedin_expiry_if_needed(
+                    db,
+                    member_name=conn.member_name,
+                    days_until=days_until,
+                    expiring_soon=expiring_soon,
+                    needs_reconnect=needs_reconnect,
+                )
         finally:
             db.close()
 

@@ -45,6 +45,7 @@ from ..services.linkedin import (
     normalize_timezone,
     publish_content_item_to_linkedin,
 )
+from ..services.notifications import dispatch_notification
 from ..services.serializers import content_to_response, generation_to_response
 
 router = APIRouter(prefix="/api/content", tags=["content"])
@@ -117,6 +118,7 @@ def process_generation_request(
 
         today_str = _display_date()
         now_dt_str = _display_datetime()
+        created_or_updated_items: list[ContentItem] = []
 
         for channel in req.channels:
             draft_text, provider_name, model_name = generate_channel_draft_with_meta(
@@ -171,6 +173,7 @@ def process_generation_request(
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                     },
                 ]
+                created_or_updated_items.append(prev)
             else:
                 next_num = existing_count + 1
                 title = base_title if next_num == 1 else f"{base_title} #{next_num}"
@@ -207,10 +210,24 @@ def process_generation_request(
                     ],
                 )
                 db.add(new_item)
+                created_or_updated_items.append(new_item)
 
         req.status = "Completed"
         req.error_message = None
         db.commit()
+        if created_or_updated_items:
+            channel_list = ", ".join(req.channels)
+            dispatch_notification(
+                db,
+                "drafts_generated",
+                headline=f"New drafts ready for {campaign.campaign_name}",
+                summary=(
+                    f"{actor_name or 'MarketFlow AI'} generated {len(created_or_updated_items)} "
+                    f"draft(s) for {campaign.campaign_name} ({channel_list})."
+                ),
+                item=created_or_updated_items[0],
+                actor=actor_name or "MarketFlow AI",
+            )
     except Exception as exc:  # pragma: no cover - defensive failure handler
         db.rollback()
         failed_req = db.get(GenerationRequest, request_id)
@@ -358,6 +375,7 @@ def upsert_content_item(
         )
 
     existing = db.get(ContentItem, content_id)
+    prev_status = existing.status if existing else None
     if current_user.role != "approver":
         if payload.status in APPROVER_ONLY_TARGET_STATUSES:
             raise HTTPException(
@@ -440,6 +458,22 @@ def upsert_content_item(
 
     db.commit()
     db.refresh(record)
+    if record.status == "Pending Approval" and prev_status != "Pending Approval":
+        reviewer_hint = (
+            f" Assigned approver: {record.assigned_approver_name}."
+            if record.assigned_approver_name
+            else ""
+        )
+        dispatch_notification(
+            db,
+            "submitted_for_approval",
+            headline=f"{record.platform} post awaiting review: {record.title}",
+            summary=(
+                f"{current_user.name} submitted \"{record.title}\" for approval.{reviewer_hint}"
+            ),
+            item=record,
+            actor=current_user.name,
+        )
     return content_to_response(record)
 
 
@@ -597,6 +631,14 @@ def schedule_content_item(
 
     db.commit()
     db.refresh(item)
+    dispatch_notification(
+        db,
+        "content_scheduled",
+        headline=f"{item.platform} post {action_label.lower()}: {item.title}",
+        summary=f"{actor} {action_label.lower()} \"{item.title}\" for {slot_label} ({item.scheduled_timezone}).",
+        item=item,
+        actor=actor,
+    )
     return content_to_response(item)
 
 

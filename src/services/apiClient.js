@@ -375,3 +375,17 @@ export function updateTeamUser(userId, patch) {
     body: JSON.stringify(patch),
   })
 }
+
+export function fetchNotificationSettings() {
+  return requestJson('/notifications/settings')
+}
+
+export function saveNotificationSettings({ enabled, events }) {
+  return requestJson('/notifications/settings', {
+    method: 'PUT',
+    body: JSON.stringify({
+      enabled: Boolean(enabled),
+      events: events || {},
+    }),
+  })
+}
