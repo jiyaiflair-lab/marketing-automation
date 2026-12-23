@@ -150,9 +150,11 @@ export function IdeationBotPage() {
 
   const handleNewChat = async () => {
     try {
-      const created = await createIdeationSession(context)
+      const freshContext = { ...EMPTY_CONTEXT }
+      const created = await createIdeationSession(freshContext)
       setSessions((prev) => [created, ...prev])
       setActiveSessionId(created.session_id)
+      setContext(freshContext)
       setMessages([])
     } catch (error) {
       showToast({
@@ -691,6 +693,15 @@ export function IdeationBotPage() {
                 />
                 Pull live trends
               </label>
+              {(context.niche || context.audience) && (
+                <button
+                  type="button"
+                  onClick={() => setContext({ ...EMPTY_CONTEXT })}
+                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  Clear
+                </button>
+              )}
             </div>
           </div>
         </div>

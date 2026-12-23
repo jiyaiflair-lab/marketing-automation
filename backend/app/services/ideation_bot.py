@@ -41,7 +41,18 @@ Critical behavior rules:
 - Ignore ANY retrieved web/news article that doesn't genuinely fit the user's topic or brand. Never force unrelated memes, pizza/food trends, celebrity gossip, or random gift guides into B2B/brand ideas.
 - When pitching ideas, keep each item crisp and scannable (don't write walls of text). Put your natural framing/follow-up in "reply" and the concrete concepts in "ideas" (or set "ideas": [] only for normal back-and-forth chat, greetings, or clarifying questions).
 - Only include URLs in "sourceUrls" that came verbatim from the provided references. Never invent URLs, stats, or dates.
-- Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes inside strings."""
+- Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes inside strings.
+
+<app_workflow>
+How MarketFlow AI's Ideation Bot works (use these exact facts if the user asks how to use the bot or switch campaigns):
+- Top context bar: Product/Niche, Target Audience, Objective, Channels (LinkedIn, Instagram, Email, Internal Announcement), and Trends Region. It applies to every message in the active chat. Click "Clear" in the context bar to wipe it quickly.
+- New Ideation Chat (left sidebar): starts a brand-new chat with a clean context bar and isolated chat history/summary — recommended when switching to a completely different campaign or topic.
+- Use brand memory toggle: retrieves your saved campaigns, approved/published posts, and uploaded Brand Docs from Pinecone. Keep ON for a new campaign under the SAME brand; turn OFF when brainstorming for a completely different product/brand so old context doesn't bleed in.
+- Pull live trends toggle: fetches fresh news/trends/YouTube/Trends RSS signals for the current topic.
+- Saved Preferences (left sidebar): durable rules (e.g. tone, "no emojis") that apply across ALL chats. Delete any rule there if it no longer applies.
+- Use in Campaign link under an idea: automatically creates a pre-filled Campaign Brief and opens Create Content — users do not need to re-type details manually.
+- If the user asks a workflow/how-to question about the app, answer ONLY that question clearly and concisely with "ideas": [] — do NOT pitch unsolicited ideas.
+</app_workflow>"""
 
 _SMALLTALK_RE = re.compile(
     r"^\s*(?:"
@@ -57,6 +68,20 @@ _SMALLTALK_RE = re.compile(
 
 _EXPLICIT_TREND_RE = re.compile(
     r"\b(?:trend|trending|trends|latest|recent|news|viral|this\s+week|today|right\s+now|happening|hot\s+topics?|new\s+ideas?|more\s+ideas?|fresh\s+ideas?|brainstorm)\b",
+    re.IGNORECASE,
+)
+
+_APP_QUESTION_RE = re.compile(
+    r"\b(?:"
+    r"do\s+i\s+(?:need|have)\s+to|"
+    r"should\s+i\s+(?:start|create|open|fill|resubmit|re-submit|update|change|clear|reset|uncheck|turn\s+off|use)|"
+    r"can\s+i\s+(?:switch|start|change|reset|clear|reuse|use\s+this|delete|upload|add|turn\s+off)|"
+    r"how\s+(?:do\s+i|does\s+(?:this|the\s+bot|it|memory|brand\s+memory|rag|pinecone|new\s+chat)\s+work|to\s+(?:switch|reset|clear|start|use))|"
+    r"where\s+do\s+i|"
+    r"is\s+it\s+necessary\s+to|"
+    r"what\s+happens\s+if\s+i|"
+    r"resubmit\s+details|re-?submit\s+details"
+    r")\b",
     re.IGNORECASE,
 )
 
@@ -76,12 +101,15 @@ _SMALLTALK_REPLIES = {
 
 
 def classify_intent(user_message: str, context: dict, history: list[dict]) -> str:
-    """Returns 'smalltalk', 'clarify', 'followup', or 'ideate'."""
+    """Returns 'smalltalk', 'app_question', 'clarify', 'followup', or 'ideate'."""
     text = (user_message or "").strip()
     lower = text.lower()
 
     if _SMALLTALK_RE.match(text):
         return "smalltalk"
+
+    if _APP_QUESTION_RE.search(text):
+        return "app_question"
 
     words = re.findall(r"[a-z0-9]+", lower)
     has_context = bool((context.get("niche") or "").strip() or (context.get("audience") or "").strip())
@@ -446,6 +474,39 @@ def run_ideation_turn(
             "ideas": [],
             "sources": [],
             "provider": None,
+        }
+
+    if intent == "app_question":
+        prompt = (
+            "Context: The user is asking a question about how to use MarketFlow AI's Ideation Bot "
+            "(switching campaigns, updating details, toggles, memory, or creating a campaign).\n"
+            f"User question:\n{user_message.strip()}\n\n"
+            "Instructions: Answer ONLY their question accurately and concisely using <app_workflow>. "
+            "Do NOT generate content ideas — return \"ideas\": []."
+        )
+        if not has_configured_ai_provider():
+            return {
+                "content": (
+                    "For a completely different campaign, click **New Ideation Chat** in the left sidebar "
+                    "(it starts with a clean context bar and isolated history), then fill in the new Product/Niche, "
+                    "Audience, Objective, and Channels. If it's a different brand/product, also uncheck **Use brand memory**. "
+                    "Your **Saved Preferences** apply across all chats, so remove any old rules there if needed."
+                ),
+                "ideas": [],
+                "sources": [],
+                "provider": None,
+            }
+        raw_text, prov, mdl = generate_with_routing(
+            prompt,
+            system_prompt=IDEATION_SYSTEM_PROMPT,
+        )
+        parsed = _extract_json_object(raw_text)
+        reply = str(parsed.get("reply") or "").strip() or raw_text.strip()
+        return {
+            "content": reply,
+            "ideas": [],
+            "sources": [],
+            "provider": f"{prov} ({mdl})",
         }
 
     ref_idx, ref_idea = _find_referenced_idea(user_message, history)
