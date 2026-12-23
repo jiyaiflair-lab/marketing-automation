@@ -115,7 +115,7 @@ def fetch_google_trends_rss(query: str = "", geo: str = "US", limit: int = 6) ->
             for e in all_entries
             if any(w in f"{e['title']} {e['snippet']}".lower() for w in q_words)
         ]
-        items = matched[:limit] if matched else all_entries[: max(3, limit // 2)]
+        items = matched[:limit]
     else:
         items = all_entries[:limit]
     return items

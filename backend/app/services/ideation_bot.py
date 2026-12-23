@@ -34,9 +34,11 @@ Return ONLY valid JSON with this exact shape (no markdown fences, no commentary 
 
 Critical behavior rules:
 - Match length to the ask: short question -> short answer. Greeting -> 1-2 friendly sentences with "ideas": [].
+- NEVER stall, defer, or promise a later reply. NEVER say "give me a sec", "give me a moment", "I'm working on it", "cooking up", "finalizing", or "let me reframe and get back to you". Each response is final — deliver the actual answer and concrete ideas RIGHT NOW in this message.
+- When the user critiques previous ideas (e.g. "too cliche", "better", "more real", "try again") OR asks for ideas, you MUST immediately return 3-4 genuinely fresh, specific, non-cliche ideas in the "ideas" array right now.
 - NEVER mention internal machinery like "Signal 4", "the brief is open", "live trend signals you shared", "RAG", or "chunks".
 - Ignore ANY retrieved web/news article that doesn't genuinely fit the user's topic or brand. Never force unrelated memes, pizza/food trends, celebrity gossip, or random gift guides into B2B/brand ideas.
-- When pitching ideas, keep each item crisp and scannable (don't write walls of text). Put your natural framing/follow-up in "reply" and the concrete concepts in "ideas" (or set "ideas": [] for normal back-and-forth chat, follow-up explanations, greetings, or clarifying questions).
+- When pitching ideas, keep each item crisp and scannable (don't write walls of text). Put your natural framing/follow-up in "reply" and the concrete concepts in "ideas" (or set "ideas": [] only for normal back-and-forth chat, greetings, or clarifying questions).
 - Only include URLs in "sourceUrls" that came verbatim from the provided references. Never invent URLs, stats, or dates.
 - Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes inside strings."""
 
@@ -118,6 +120,21 @@ def _build_search_query(user_message: str, context: dict) -> str:
     parts = [p for p in [niche, user_message.strip()[:120], audience] if p]
     combined = " ".join(parts)
     return re.sub(r"\s+", " ", combined).strip()[:180]
+
+
+_STALLING_REPLY_RE = re.compile(
+    r"\b(?:give\s+me\s+(?:a\s+)?(?:sec|second|moment|minute)|"
+    r"i'?m\s+(?:still\s+)?(?:cooking|working\s+on|finalizing|drafting|putting\s+together|preparing)|"
+    r"was\s+finalizing|"
+    r"hang\s+tight|"
+    r"brb|be\s+right\s+back|"
+    r"one\s+moment\s+while\s+i)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_stalling_reply(reply: str, ideas: list[dict]) -> bool:
+    return not ideas and bool(_STALLING_REPLY_RE.search(reply or ""))
 
 
 def _extract_json_object(raw: str) -> dict:
@@ -262,7 +279,7 @@ def _format_user_prompt(
     parts.append(f"\nUser message:\n{user_message.strip()}")
     if intent == "followup":
         parts.append(
-            "\nGuidance: This is a conversational follow-up. Respond directly and concisely to what the user asked using the conversation above."
+            "\nGuidance: This is a conversational follow-up. Deliver the actual revised answer or ideas RIGHT NOW — do NOT stall or say 'give me a moment'."
         )
     return "\n".join(parts)
 
@@ -434,6 +451,34 @@ def run_ideation_turn(
         allowed_urls=seen_urls,
         default_channels=context.get("channels") or ["LinkedIn"],
     )
+
+    # Guard against models roleplaying "Give me a sec..." / "I'm finalizing..." with no ideas
+    if _is_stalling_reply(reply, ideas) and has_configured_ai_provider():
+        logger.warning("Ideation model returned a stalling reply; retrying immediately.")
+        retry_prompt = (
+            f"{prompt}\n\n"
+            "IMPORTANT: Do NOT say 'give me a sec', 'give me a moment', or that you are working on it. "
+            "Provide 3 concrete, specific, non-cliche content ideas RIGHT NOW in the `ideas` array."
+        )
+        try:
+            retry_raw, prov, mdl = generate_with_routing(
+                retry_prompt,
+                system_prompt=IDEATION_SYSTEM_PROMPT,
+            )
+            retry_parsed = _extract_json_object(retry_raw)
+            retry_ideas = _sanitize_ideas(
+                retry_parsed.get("ideas"),
+                allowed_urls=seen_urls,
+                default_channels=context.get("channels") or ["LinkedIn"],
+            )
+            retry_reply = str(retry_parsed.get("reply") or "").strip()
+            if retry_ideas or not _is_stalling_reply(retry_reply, retry_ideas):
+                ideas = retry_ideas
+                reply = retry_reply
+                provider_label = f"{prov} ({mdl})"
+        except Exception as exc:
+            logger.warning("Stalling retry failed: %s", exc)
+
     if not reply:
         reply = (
             f"Here are {len(ideas)} ideas to kick things off:"
