@@ -13,7 +13,6 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { PlatformBadge } from '../components/ui/PlatformBadge'
 import { useToast } from '../context/ToastContext'
 import { CHANNELS, OBJECTIVES } from '../data/briefOptions'
 import {
@@ -447,86 +446,90 @@ export function IdeationBotPage() {
                     {msg.content}
                   </div>
                 ) : (
-                  <div className="w-full max-w-3xl space-y-3">
-                    <div className="rounded-2xl rounded-bl-sm border border-slate-200/80 bg-slate-50/80 px-4 py-3 text-sm leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-                      <p>{msg.content}</p>
+                  <div className="w-full max-w-3xl space-y-2">
+                    <div className="rounded-2xl rounded-bl-sm border border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-sm leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+                      <p className="whitespace-pre-wrap">{msg.content}</p>
+
+                      {msg.ideas?.length > 0 && (
+                        <ol className="mt-3.5 space-y-3 border-t border-slate-200/70 pt-3.5 dark:border-slate-800">
+                          {msg.ideas.map((idea, idx) => (
+                            <li key={idea.id || `${idea.title}-${idx}`} className="text-[13px]">
+                              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <span className="font-semibold text-slate-900 dark:text-white">
+                                  {idx + 1}. {idea.title}
+                                </span>
+                                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                                  {idea.channel}
+                                  {idea.format ? ` · ${idea.format}` : ''}
+                                </span>
+                              </div>
+                              {idea.hook && (
+                                <p className="mt-0.5 text-slate-700 dark:text-slate-200">
+                                  <span className="font-medium text-slate-500 dark:text-slate-400">
+                                    Hook:{' '}
+                                  </span>
+                                  “{idea.hook}”
+                                </p>
+                              )}
+                              {idea.angle && (
+                                <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                                  {idea.angle}
+                                </p>
+                              )}
+                              {idea.whyTrending && (
+                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                  <span className="font-medium">Why now:</span> {idea.whyTrending}
+                                </p>
+                              )}
+                              {idea.cta && (
+                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                  <span className="font-medium">CTA:</span> {idea.cta}
+                                </p>
+                              )}
+                              <div className="mt-1.5 flex items-center gap-3 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyIdea(idea)}
+                                  className="inline-flex items-center gap-1 font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                                >
+                                  {copiedIdeaId === idea.id ? (
+                                    <>
+                                      <Check className="h-3 w-3 text-emerald-600" />
+                                      Copied
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3 w-3" />
+                                      Copy
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={creatingCampaignId === idea.id}
+                                  onClick={() => handleUseInCampaign(idea)}
+                                  className="inline-flex items-center gap-1 font-semibold text-indigo-600 transition-colors hover:text-indigo-500 disabled:opacity-60 dark:text-indigo-400"
+                                >
+                                  {creatingCampaignId === idea.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <ArrowRight className="h-3 w-3" />
+                                  )}
+                                  Use in Campaign
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+
                       {msg.provider && (
-                        <p className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                        <p className="mt-3 inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
                           <Sparkles className="h-3 w-3" />
                           {msg.provider}
                         </p>
                       )}
                     </div>
-
-                    {msg.ideas?.length > 0 && (
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        {msg.ideas.map((idea) => (
-                          <div
-                            key={idea.id || idea.title}
-                            className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <PlatformBadge platform={idea.channel} />
-                              {idea.format && (
-                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                  {idea.format}
-                                </span>
-                              )}
-                            </div>
-                            <h3 className="mt-2.5 text-sm font-semibold text-slate-900 dark:text-white">
-                              {idea.title}
-                            </h3>
-                            {idea.hook && (
-                              <p className="mt-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
-                                “{idea.hook}”
-                              </p>
-                            )}
-                            {idea.angle && (
-                              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                                {idea.angle}
-                              </p>
-                            )}
-                            {idea.whyTrending && (
-                              <p className="mt-2 rounded-lg bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                                <span className="font-semibold">Why now:</span> {idea.whyTrending}
-                              </p>
-                            )}
-                            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 mt-3 dark:border-slate-800">
-                              <button
-                                type="button"
-                                onClick={() => handleCopyIdea(idea)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                              >
-                                {copiedIdeaId === idea.id ? (
-                                  <>
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                    Copied
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3 w-3" />
-                                    Copy
-                                  </>
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={creatingCampaignId === idea.id}
-                                onClick={() => handleUseInCampaign(idea)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
-                              >
-                                {creatingCampaignId === idea.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <ArrowRight className="h-3 w-3" />
-                                )}
-                                Use in Campaign
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
 
                     {msg.sources?.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 px-1">
