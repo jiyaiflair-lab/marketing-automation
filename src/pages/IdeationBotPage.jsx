@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Database,
   ExternalLink,
   FilePlus2,
   Globe,
-  Lightbulb,
   Loader2,
   MessageSquarePlus,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { ChatMarkdown } from '../components/ideation/ChatMarkdown'
 import { useToast } from '../context/ToastContext'
 import { CHANNELS, OBJECTIVES } from '../data/briefOptions'
 import {
@@ -74,6 +76,11 @@ export function IdeationBotPage() {
   const [sending, setSending] = useState(false)
   const [creatingCampaignId, setCreatingCampaignId] = useState(null)
   const [copiedIdeaId, setCopiedIdeaId] = useState(null)
+  const [expandedSourcesIds, setExpandedSourcesIds] = useState({})
+
+  const toggleSources = (messageId) => {
+    setExpandedSourcesIds((prev) => ({ ...prev, [messageId]: !prev[messageId] }))
+  }
 
   const scrollEndRef = useRef(null)
 
@@ -585,27 +592,27 @@ export function IdeationBotPage() {
           </div>
         </div>
 
-        {/* Messages */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        {/* Messages — clean ChatGPT / Claude style stream */}
+        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
           {messages.length === 0 ? (
-            <div className="mx-auto flex max-w-xl flex-col items-center justify-center py-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-                <Lightbulb className="h-6 w-6" />
+            <div className="mx-auto flex max-w-lg flex-col items-center justify-center py-16 text-center">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                <Sparkles className="h-5 w-5" />
               </div>
-              <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
-                Trend-Backed Content Ideation
+              <h2 className="mt-4 text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+                What are we creating today?
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                Fill in your niche and audience above, then ask for fresh campaign ideas across
-                LinkedIn, Instagram, Email, or Internal Announcements.
+              <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+                Ask naturally — brainstorm topics, refine hooks, or tap into current trends and your
+                brand memory.
               </p>
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
                 {STARTER_PROMPTS.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
                     onClick={() => handleSend(prompt)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500/40"
+                    className="rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:border-indigo-500/40"
                   >
                     {prompt}
                   </button>
@@ -613,61 +620,59 @@ export function IdeationBotPage() {
               </div>
             </div>
           ) : (
-            messages.map((msg) => (
-              <div
-                key={msg.message_id}
-                className={msg.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
-              >
-                {msg.role === 'user' ? (
-                  <div className="max-w-2xl rounded-2xl rounded-br-sm bg-indigo-600 px-4 py-2.5 text-sm text-white shadow-xs">
-                    {msg.content}
+            <div className="mx-auto max-w-[740px] space-y-6">
+              {messages.map((msg) =>
+                msg.role === 'user' ? (
+                  <div key={msg.message_id} className="flex justify-end">
+                    <div className="max-w-[80%] rounded-3xl rounded-br-md bg-indigo-600 px-4 py-2.5 text-[14px] leading-relaxed text-white">
+                      {msg.content}
+                    </div>
                   </div>
                 ) : (
-                  <div className="w-full max-w-3xl space-y-2">
-                    <div className="rounded-2xl rounded-bl-sm border border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-sm leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                  <div key={msg.message_id} className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
+                      <Sparkles className="h-3.5 w-3.5" />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-3 text-[14px] leading-7 text-slate-800 dark:text-slate-200">
+                      <ChatMarkdown text={msg.content} />
 
                       {msg.ideas?.length > 0 && (
-                        <ol className="mt-3.5 space-y-3 border-t border-slate-200/70 pt-3.5 dark:border-slate-800">
+                        <ol className="space-y-4 pt-1">
                           {msg.ideas.map((idea, idx) => (
-                            <li key={idea.id || `${idea.title}-${idx}`} className="text-[13px]">
-                              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                <span className="font-semibold text-slate-900 dark:text-white">
+                            <li
+                              key={idea.id || `${idea.title}-${idx}`}
+                              className="space-y-1 text-[14px] leading-relaxed"
+                            >
+                              <p className="text-slate-900 dark:text-white">
+                                <span className="font-semibold">
                                   {idx + 1}. {idea.title}
                                 </span>
-                                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                                <span className="ml-2 text-xs font-medium text-slate-400 dark:text-slate-500">
                                   {idea.channel}
                                   {idea.format ? ` · ${idea.format}` : ''}
                                 </span>
-                              </div>
+                              </p>
                               {idea.hook && (
-                                <p className="mt-0.5 text-slate-700 dark:text-slate-200">
-                                  <span className="font-medium text-slate-500 dark:text-slate-400">
-                                    Hook:{' '}
-                                  </span>
+                                <p className="text-slate-700 dark:text-slate-200">
                                   “{idea.hook}”
                                 </p>
                               )}
                               {idea.angle && (
-                                <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                                <p className="text-[13px] text-slate-600 dark:text-slate-300">
                                   {idea.angle}
                                 </p>
                               )}
                               {idea.whyTrending && (
-                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                  <span className="font-medium">Why now:</span> {idea.whyTrending}
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  {idea.whyTrending}
                                 </p>
                               )}
-                              {idea.cta && (
-                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                  <span className="font-medium">CTA:</span> {idea.cta}
-                                </p>
-                              )}
-                              <div className="mt-1.5 flex items-center gap-3 text-[11px]">
+                              <div className="flex items-center gap-3 pt-0.5 text-[11px] text-slate-400">
                                 <button
                                   type="button"
                                   onClick={() => handleCopyIdea(idea)}
-                                  className="inline-flex items-center gap-1 font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                                  className="inline-flex items-center gap-1 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
                                 >
                                   {copiedIdeaId === idea.id ? (
                                     <>
@@ -685,7 +690,7 @@ export function IdeationBotPage() {
                                   type="button"
                                   disabled={creatingCampaignId === idea.id}
                                   onClick={() => handleUseInCampaign(idea)}
-                                  className="inline-flex items-center gap-1 font-semibold text-indigo-600 transition-colors hover:text-indigo-500 disabled:opacity-60 dark:text-indigo-400"
+                                  className="inline-flex items-center gap-1 font-medium text-indigo-600 transition-colors hover:text-indigo-500 disabled:opacity-60 dark:text-indigo-400"
                                 >
                                   {creatingCampaignId === idea.id ? (
                                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -700,94 +705,114 @@ export function IdeationBotPage() {
                         </ol>
                       )}
 
-                      {msg.provider && (
-                        <p className="mt-3 inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
-                          <Sparkles className="h-3 w-3" />
-                          {msg.provider}
-                        </p>
+                      {(msg.sources?.length > 0 || msg.provider) && (
+                        <div className="pt-1">
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+                            {msg.sources?.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleSources(msg.message_id)}
+                                className="inline-flex items-center gap-1 font-medium text-slate-500 transition-colors hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                              >
+                                <Globe className="h-3 w-3" />
+                                Sources ({msg.sources.length})
+                                {expandedSourcesIds[msg.message_id] ? (
+                                  <ChevronUp className="h-3 w-3" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3" />
+                                )}
+                              </button>
+                            )}
+                            {msg.provider && <span>{msg.provider}</span>}
+                          </div>
+
+                          {msg.sources?.length > 0 && expandedSourcesIds[msg.message_id] && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {msg.sources.map((src) =>
+                                String(src.url || '').startsWith('brand://') ? (
+                                  <span
+                                    key={src.url}
+                                    title={src.snippet || src.title}
+                                    className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+                                  >
+                                    <Database className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="truncate">{src.title}</span>
+                                  </span>
+                                ) : (
+                                  <a
+                                    key={src.url}
+                                    href={src.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                                    title={`${src.source} — ${src.title}`}
+                                  >
+                                    <span className="truncate">{src.title}</span>
+                                    <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                  </a>
+                                )
+                              )}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
-
-                    {msg.sources?.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 px-1">
-                        <span className="text-[10px] font-semibold text-slate-400 uppercase">
-                          Sources:
-                        </span>
-                        {msg.sources.map((src) =>
-                          String(src.url || '').startsWith('brand://') ? (
-                            <span
-                              key={src.url}
-                              title={src.snippet || src.title}
-                              className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
-                            >
-                              <Database className="h-2.5 w-2.5 shrink-0" />
-                              <span className="truncate">{src.title}</span>
-                            </span>
-                          ) : (
-                            <a
-                              key={src.url}
-                              href={src.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                              title={`${src.source} — ${src.title}`}
-                            >
-                              <span className="truncate">{src.title}</span>
-                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                            </a>
-                          )
-                        )}
-                      </div>
-                    )}
                   </div>
-                )}
-              </div>
-            ))
-          )}
+                )
+              )}
 
-          {sending && (
-            <div className="flex items-center gap-2 text-xs font-medium text-indigo-600 dark:text-indigo-400">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {fetchTrends ? 'Scanning live trends and generating ideas...' : 'Thinking...'}
+              {sending && (
+                <div className="flex items-center gap-3">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                    Thinking...
+                  </div>
+                </div>
+              )}
+              <div ref={scrollEndRef} />
             </div>
           )}
-          <div ref={scrollEndRef} />
         </div>
 
         {/* Composer */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            handleSend()
-          }}
-          className="flex items-end gap-2 border-t border-slate-100 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"
-        >
-          <textarea
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                handleSend()
-              }
+        <div className="border-t border-slate-100 bg-white px-4 py-3.5 sm:px-8 dark:border-slate-800 dark:bg-slate-900">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleSend()
             }}
-            placeholder="Ask for trending topics, hooks, angles, or refine an earlier idea..."
-            className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-100"
-          />
-          <button
-            type="submit"
-            disabled={sending || !input.trim()}
-            className="inline-flex h-[42px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-xs font-semibold text-white shadow-xs transition-all hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50"
+            className="mx-auto flex max-w-[740px] items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-2 transition-colors focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-950/60"
           >
-            {sending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Send className="h-4 w-4" />
-            )}
-            Send
-          </button>
-        </form>
+            <textarea
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  handleSend()
+                }
+              }}
+              placeholder="Message MarketFlow..."
+              className="max-h-36 min-h-[38px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={sending || !input.trim()}
+              aria-label="Send message"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white transition-colors hover:bg-indigo-500 disabled:bg-slate-300 dark:disabled:bg-slate-700"
+            >
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+            </button>
+          </form>
+        </div>
       </section>
 
       {docModalOpen && (

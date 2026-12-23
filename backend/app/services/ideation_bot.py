@@ -12,33 +12,104 @@ from .trend_sources import gather_trends
 
 logger = logging.getLogger(__name__)
 
-IDEATION_SYSTEM_PROMPT = """You are MarketFlow AI's conversational Content Ideation Strategist.
-Your job is to brainstorm sharp, timely, channel-specific marketing content ideas grounded in the provided live trend signals and/or web search results.
+IDEATION_SYSTEM_PROMPT = """You are a sharp, natural, conversational marketing strategist inside MarketFlow AI.
+Talk like a helpful human teammate — like ChatGPT or Claude — never robotic, never overly verbose, and never forced.
 
 Return ONLY valid JSON with this exact shape (no markdown fences, no commentary outside JSON):
 {
-  "reply": "A concise, helpful conversational response (2-4 sentences). If the user asked a follow-up question or requested refinement, address it directly.",
+  "reply": "Your natural conversational message (clean markdown allowed: short paragraphs, **bold**, concise bullets). Match the user's length and energy.",
   "ideas": [
     {
       "title": "Short punchy idea title",
       "channel": "LinkedIn | Instagram | Email | Internal Announcement",
-      "hook": "Scroll-stopping opening line or email subject line",
-      "angle": "1-2 sentence content angle / key takeaway",
-      "whyTrending": "Why this resonates right now based on the live trend/search signal",
-      "format": "e.g. Text post, Carousel, Reel script, Newsletter, Memo",
-      "cta": "One clear call to action",
+      "hook": "Strong opening line or email subject",
+      "angle": "1 concise sentence on the concept",
+      "whyTrending": "Brief note ONLY if genuinely tied to a relevant current trend (otherwise empty string)",
+      "format": "e.g. Carousel, Reel, Text post, Email",
+      "cta": "One clear CTA (optional)",
       "sourceUrls": ["https://exact-url-from-sources-only"]
     }
   ]
 }
 
-Rules:
-- Only include URLs in `sourceUrls` that came directly from the provided sources or live search results. Never invent URLs, stats, or dates.
-- Tailor ideas to the selected channels (LinkedIn, Instagram, Email, Internal Announcement) and target audience.
-- When the user asks for ideas (e.g. "give me ideas", "ideas for..."), ALWAYS populate `ideas` with 3 to 5 concrete ideas immediately — never reply saying "let's build some ideas, what do you think?" with an empty `ideas` array.
-- Only return `"ideas": []` if the user's message is a simple greeting or clarification question that doesn't ask for ideas.
-- Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes for quoted phrases inside strings.
-- Keep ideas concrete, actionable, and free of generic fluff."""
+Critical behavior rules:
+- Match length to the ask: short question -> short answer. Greeting -> 1-2 friendly sentences with "ideas": [].
+- NEVER mention internal machinery like "Signal 4", "the brief is open", "live trend signals you shared", "RAG", or "chunks".
+- Ignore ANY retrieved web/news article that doesn't genuinely fit the user's topic or brand. Never force unrelated memes, pizza/food trends, celebrity gossip, or random gift guides into B2B/brand ideas.
+- When pitching ideas, keep each item crisp and scannable (don't write walls of text). Put your natural framing/follow-up in "reply" and the concrete concepts in "ideas" (or set "ideas": [] for normal back-and-forth chat, follow-up explanations, greetings, or clarifying questions).
+- Only include URLs in "sourceUrls" that came verbatim from the provided references. Never invent URLs, stats, or dates.
+- Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes inside strings."""
+
+_SMALLTALK_RE = re.compile(
+    r"^\s*(?:"
+    r"hi+|hey+|hello+|yo+|hii+|hola|sup|namaste|"
+    r"good\s+(?:morning|afternoon|evening|night)|"
+    r"thanks?|thank\s+you|ty|thx|"
+    r"ok(?:ay)?|cool|nice|great|awesome|got\s+it|sounds\s+good|sure|yep|yeah|nope|no|"
+    r"bye|goodbye|see\s+ya|"
+    r"how\s+are\s+you|who\s+are\s+you|what\s+can\s+you\s+do|help"
+    r")[\s!.?]*$",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_TREND_RE = re.compile(
+    r"\b(?:trend|trending|trends|latest|recent|news|viral|this\s+week|today|right\s+now|happening|hot\s+topics?|new\s+ideas?|more\s+ideas?|fresh\s+ideas?|brainstorm)\b",
+    re.IGNORECASE,
+)
+
+_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:make|rewrite|shorten|expand|tweak|change|turn|convert|refine|edit|adjust|give\s+me\s+more\s+on|explain|elaborate|why|how\s+about|what\s+about|focus\s+on|do\s+that|try\s+again|better|simpler|punchier|shorter|longer|for\s+email|for\s+linkedin|for\s+instagram)\b",
+    re.IGNORECASE,
+)
+
+_SMALLTALK_REPLIES = {
+    "thanks": "Anytime! Let me know when you want to brainstorm your next topic or refine an idea.",
+    "bye": "Talk soon! Come back anytime you need fresh ideas.",
+    "who": (
+        "I'm your content ideation partner. Tell me what you're promoting or who you're talking to, "
+        "and I'll brainstorm timely ideas using your brand context and current trends."
+    ),
+}
+
+
+def classify_intent(user_message: str, context: dict, history: list[dict]) -> str:
+    """Returns 'smalltalk', 'clarify', 'followup', or 'ideate'."""
+    text = (user_message or "").strip()
+    lower = text.lower()
+
+    if _SMALLTALK_RE.match(text):
+        return "smalltalk"
+
+    words = re.findall(r"[a-z0-9]+", lower)
+    has_context = bool((context.get("niche") or "").strip() or (context.get("audience") or "").strip())
+
+    # Very short vague message with no history and no product/audience set
+    if not history and not has_context and len(words) <= 2 and not _EXPLICIT_TREND_RE.search(text):
+        return "clarify"
+
+    # Conversational follow-up / edit on earlier messages without asking for new live trends
+    if history and not _EXPLICIT_TREND_RE.search(text):
+        if _FOLLOWUP_RE.search(text) or len(words) <= 10:
+            return "followup"
+
+    return "ideate"
+
+
+def _quick_smalltalk_reply(user_message: str, context: dict) -> str:
+    lower = (user_message or "").strip().lower()
+    if any(k in lower for k in ("thank", "thx", "ty")):
+        return _SMALLTALK_REPLIES["thanks"]
+    if any(k in lower for k in ("bye", "goodbye", "see ya")):
+        return _SMALLTALK_REPLIES["bye"]
+    if any(k in lower for k in ("who are you", "what can you do", "help")):
+        return _SMALLTALK_REPLIES["who"]
+    if lower in ("ok", "okay", "cool", "nice", "great", "awesome", "got it", "sounds good", "sure", "yep", "yeah"):
+        return "Sounds good — what would you like to work on next?"
+
+    niche = (context.get("niche") or "").strip()
+    if niche:
+        return f"Hey! What kind of content ideas do you want to explore for **{niche}** today?"
+    return "Hey! What are you working on today — a specific campaign, topic, or channel you want ideas for?"
 
 
 def _build_search_query(user_message: str, context: dict) -> str:
@@ -69,7 +140,6 @@ def _extract_json_object(raw: str) -> dict:
                 return parsed
         except Exception:
             pass
-        # Recover "reply" even if the model emitted unescaped inner double quotes
         reply_match = re.search(
             r'"reply"\s*:\s*"([\s\S]*?)"\s*,\s*"ideas"\s*:',
             candidate,
@@ -77,15 +147,18 @@ def _extract_json_object(raw: str) -> dict:
         if reply_match:
             recovered = reply_match.group(1).replace('\\"', '"').replace("\\n", "\n").strip()
             return {"reply": recovered, "ideas": []}
-    # Never dump raw JSON wrapper objects straight into the chat bubble
     if text.startswith("{") and '"reply"' in text:
         fallback = re.sub(r'^\{\s*"reply"\s*:\s*"?', "", text)
         fallback = re.sub(r'"?\s*,?\s*"ideas"\s*:[\s\S]*$', "", fallback).strip()
-        return {"reply": fallback or "I hit a formatting hiccup — please try again.", "ideas": []}
+        return {"reply": fallback or "I hit a formatting hiccup — mind trying that again?", "ideas": []}
     return {"reply": text, "ideas": []}
 
 
-def _sanitize_ideas(raw_ideas: list | None, allowed_urls: set[str], default_channels: list[str]) -> list[dict]:
+def _sanitize_ideas(
+    raw_ideas: list | None,
+    allowed_urls: set[str],
+    default_channels: list[str],
+) -> list[dict]:
     if not isinstance(raw_ideas, list):
         return []
     fallback_channel = default_channels[0] if default_channels else "LinkedIn"
@@ -104,7 +177,9 @@ def _sanitize_ideas(raw_ideas: list | None, allowed_urls: set[str], default_chan
         verified_urls = [
             str(u).strip()
             for u in raw_urls
-            if isinstance(u, str) and (not allowed_urls or u.strip() in allowed_urls) and u.strip().startswith(("http://", "https://"))
+            if isinstance(u, str)
+            and (not allowed_urls or u.strip() in allowed_urls)
+            and u.strip().startswith(("http://", "https://"))
         ]
         cleaned.append(
             {
@@ -129,49 +204,66 @@ def _format_user_prompt(
     history: list[dict],
     trend_items: list[dict],
     brand_chunks: list[dict] | None = None,
+    intent: str = "ideate",
 ) -> str:
     channels = context.get("channels") or ["LinkedIn", "Instagram"]
-    parts = [
-        "Brand / Campaign Context:",
-        f"- Niche / Product: {context.get('niche') or 'Not specified'}",
-        f"- Target Audience: {context.get('audience') or 'Not specified'}",
-        f"- Objective: {context.get('objective') or 'Brand Awareness'}",
-        f"- Target Channels: {', '.join(channels)}",
-        f"- Region: {context.get('region') or 'US'}",
-    ]
+    niche = (context.get("niche") or "").strip()
+    audience = (context.get("audience") or "").strip()
+    objective = (context.get("objective") or "").strip()
+
+    ctx_lines = []
+    if niche:
+        ctx_lines.append(f"- Product / Niche: {niche}")
+    if audience:
+        ctx_lines.append(f"- Audience: {audience}")
+    if objective and (niche or audience or intent == "ideate"):
+        ctx_lines.append(f"- Objective: {objective}")
+    if channels:
+        ctx_lines.append(f"- Preferred Channels: {', '.join(channels)}")
+    if context.get("region"):
+        ctx_lines.append(f"- Region: {context['region']}")
+
+    parts: list[str] = []
+    if ctx_lines:
+        parts.append("Context:\n" + "\n".join(ctx_lines))
 
     if brand_chunks:
-        parts.append(
-            "\nInternal Brand Knowledge & Past Content (from Pinecone RAG — align voice/positioning to these and avoid repeating old topics verbatim):"
-        )
+        parts.append("\nRelevant brand background (use naturally, never quote labels):")
         for idx, chunk in enumerate(brand_chunks, start=1):
-            label = chunk.get("sourceType", "brand_doc").replace("_", " ").title()
-            title = chunk.get("title") or "Untitled"
-            platform = f" · {chunk['platform']}" if chunk.get("platform") else ""
-            parts.append(f"{idx}. [{label}{platform}] {title}\n   {chunk.get('text', '')[:500]}")
+            title = chunk.get("title") or "Brand note"
+            parts.append(f"{idx}. {title}: {chunk.get('text', '')[:450]}")
 
     if trend_items:
-        parts.append("\nLive Trend & News Signals (cite exact URLs in sourceUrls when relevant):")
+        parts.append(
+            "\nRecent web/news references (ONLY use items directly relevant to the user's topic or brand — completely ignore off-topic ones):"
+        )
         for idx, item in enumerate(trend_items, start=1):
             date_suffix = f" ({item['publishedAt']})" if item.get("publishedAt") else ""
             parts.append(
-                f"{idx}. [{item.get('source', 'Web')}]{date_suffix} {item.get('title', '')}\n"
-                f"   URL: {item.get('url', '')}\n"
-                f"   Summary: {item.get('snippet', '')}"
+                f"{idx}. {item.get('title', '')}{date_suffix} — {item.get('url', '')}\n"
+                f"   {item.get('snippet', '')}"
             )
 
     if history:
-        parts.append("\nRecent Conversation:")
+        parts.append("\nConversation so far:")
         for msg in history[-8:]:
             role = "User" if msg.get("role") == "user" else "Assistant"
             text = (msg.get("content") or "").strip()
             if msg.get("ideas"):
-                idea_titles = ", ".join(i.get("title", "") for i in msg["ideas"][:6] if i.get("title"))
-                if idea_titles:
-                    text = f"{text}\n(Previous ideas: {idea_titles})"
+                numbered = "; ".join(
+                    f"{i+1}. {idea.get('title', '')} ({idea.get('channel', '')})"
+                    for i, idea in enumerate(msg["ideas"][:6])
+                    if idea.get("title")
+                )
+                if numbered:
+                    text = f"{text}\n[Ideas shared: {numbered}]"
             parts.append(f"{role}: {text[:500]}")
 
-    parts.append(f"\nLatest User Message:\n{user_message.strip()}")
+    parts.append(f"\nUser message:\n{user_message.strip()}")
+    if intent == "followup":
+        parts.append(
+            "\nGuidance: This is a conversational follow-up. Respond directly and concisely to what the user asked using the conversation above."
+        )
     return "\n".join(parts)
 
 
@@ -184,7 +276,7 @@ def _call_gemini_grounded(user_prompt: str) -> tuple[str, list[dict]]:
         "tools": [{"google_search": {}}],
         "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 2500,
+            "maxOutputTokens": 2048,
         },
     }
     with httpx.Client(timeout=config.AI_TIMEOUT_SECONDS) as client:
@@ -232,17 +324,40 @@ def run_ideation_turn(
     fetch_trends: bool = True,
     use_brand_rag: bool = True,
 ) -> dict:
-    """Runs one conversational ideation turn with Pinecone Brand RAG + live trends + LLM synthesis."""
+    """Runs one conversational ideation turn with intent gating, Pinecone Brand RAG, and live trends."""
+    intent = classify_intent(user_message, context, history)
+
+    if intent == "smalltalk":
+        return {
+            "content": _quick_smalltalk_reply(user_message, context),
+            "ideas": [],
+            "sources": [],
+            "provider": None,
+        }
+
+    if intent == "clarify":
+        return {
+            "content": (
+                "Happy to help! What product, niche, or topic are we creating content for — "
+                "and who's your audience?"
+            ),
+            "ideas": [],
+            "sources": [],
+            "provider": None,
+        }
+
+    should_fetch_trends = bool(fetch_trends and intent == "ideate")
     search_query = _build_search_query(user_message, context)
+
     brand_chunks: list[dict] = []
-    if use_brand_rag and is_pinecone_configured():
+    if use_brand_rag and is_pinecone_configured() and search_query:
         try:
             brand_chunks = query_brand_context(search_query, top_k=config.RAG_TOP_K)
         except Exception as exc:
             logger.warning("Pinecone Brand RAG query failed (continuing without it): %s", exc)
 
     trend_items: list[dict] = []
-    if fetch_trends:
+    if should_fetch_trends and search_query:
         try:
             trend_items = gather_trends(search_query, geo=context.get("region") or "US")
         except Exception as exc:
@@ -254,13 +369,14 @@ def run_ideation_turn(
         history=history,
         trend_items=trend_items,
         brand_chunks=brand_chunks,
+        intent=intent,
     )
 
     raw_text = ""
     provider_label = ""
     grounding_sources: list[dict] = []
 
-    if fetch_trends and config.GEMINI_API_KEY:
+    if should_fetch_trends and config.GEMINI_API_KEY:
         try:
             raw_text, grounding_sources = _call_gemini_grounded(prompt)
             provider_label = f"gemini-search ({config.GEMINI_MODEL})"
@@ -284,7 +400,6 @@ def run_ideation_turn(
         )
         provider_label = f"{prov} ({mdl})"
 
-    # Merge web sources (deduped by URL) + brand RAG references (using rag:// marker filtered out on UI link)
     merged_sources: list[dict] = []
     seen_urls: set[str] = set()
     for src in [*grounding_sources, *trend_items]:
@@ -296,7 +411,6 @@ def run_ideation_turn(
         if len(merged_sources) >= config.IDEATION_MAX_SOURCES:
             break
 
-    # Append internal brand knowledge hits so the UI can show which brand docs grounded the answer
     seen_brand: set[str] = set()
     for chunk in brand_chunks:
         key = f"{chunk.get('sourceType')}:{chunk.get('sourceId')}"
@@ -322,13 +436,17 @@ def run_ideation_turn(
     )
     if not reply:
         reply = (
-            f"Here are {len(ideas)} trend-backed content ideas tailored to your brief."
+            f"Here are {len(ideas)} ideas to kick things off:"
             if ideas
-            else "Here's what I found based on the latest signals."
+            else "Let me know what angle you'd like to explore next."
         )
 
+    # Keep only sources relevant to small follow-ups (don't clutter simple replies with unused web links)
+    if not ideas and not should_fetch_trends:
+        merged_sources = [s for s in merged_sources if str(s.get("url", "")).startswith("brand://")]
+
     if brand_chunks and provider_label and "unconfigured" not in provider_label:
-        provider_label = f"{provider_label} + Pinecone RAG"
+        provider_label = f"{provider_label} · Brand RAG"
 
     return {
         "content": reply,
