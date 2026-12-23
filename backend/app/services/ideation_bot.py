@@ -7,7 +7,7 @@ import httpx
 
 from .. import config
 from .ai_router import generate_with_routing, has_configured_ai_provider
-from .pinecone_rag import is_pinecone_configured, query_brand_context
+from .pinecone_rag import is_pinecone_configured, query_brand_context, query_chat_memory
 from .trend_sources import gather_trends
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,8 @@ Return ONLY valid JSON with this exact shape (no markdown fences, no commentary 
 Critical behavior rules:
 - Match length to the ask: short question -> short answer. Greeting -> 1-2 friendly sentences with "ideas": [].
 - NEVER stall, defer, or promise a later reply. NEVER say "give me a sec", "give me a moment", "I'm working on it", "cooking up", "finalizing", or "let me reframe and get back to you". Each response is final — deliver the actual answer and concrete ideas RIGHT NOW in this message.
-- When the user critiques previous ideas (e.g. "too cliche", "better", "more real", "try again") OR asks for ideas, you MUST immediately return 3-4 genuinely fresh, specific, non-cliche ideas in the "ideas" array right now.
+- When the user refers to a specific numbered idea (e.g. "elaborate 2", "expand #2", "tell me more about the second one", "rewrite 1"), ONLY elaborate or revise THAT exact idea using the full conversation history. Put the detailed breakdown in "reply" and set "ideas": [] (do NOT invent new unrelated ideas or interpret the number "2" as "give me 2 ideas"!).
+- When the user critiques previous ideas (e.g. "too cliche", "better", "more real", "try again") OR asks for new ideas, immediately return 3-4 genuinely fresh, specific, non-cliche ideas in the "ideas" array right now.
 - NEVER mention internal machinery like "Signal 4", "the brief is open", "live trend signals you shared", "RAG", or "chunks".
 - Ignore ANY retrieved web/news article that doesn't genuinely fit the user's topic or brand. Never force unrelated memes, pizza/food trends, celebrity gossip, or random gift guides into B2B/brand ideas.
 - When pitching ideas, keep each item crisp and scannable (don't write walls of text). Put your natural framing/follow-up in "reply" and the concrete concepts in "ideas" (or set "ideas": [] only for normal back-and-forth chat, greetings, or clarifying questions).
@@ -214,6 +215,53 @@ def _sanitize_ideas(
     return cleaned
 
 
+_ORDINAL_MAP = {
+    "1": 1, "one": 1, "first": 1, "1st": 1,
+    "2": 2, "two": 2, "second": 2, "2nd": 2,
+    "3": 3, "three": 3, "third": 3, "3rd": 3,
+    "4": 4, "four": 4, "fourth": 4, "4th": 4,
+    "5": 5, "five": 5, "fifth": 5, "5th": 5,
+    "6": 6, "six": 6, "sixth": 6, "6th": 6,
+}
+
+_REFERENCED_IDEA_RE = re.compile(
+    r"\b(?:elaborate|expand|detail|details|deep\s*dive|break\s*down|flesh\s*out|explain|more\s+on|more\s+about|rewrite|tweak|refine|improve|shorten|turn|convert|script|draft|outline|focus\s+on|develop)\b"
+    r"(?:\s+(?:on|about|idea|option|number|no\.?|point|item|the|#)){0,3}\s*"
+    r"(?:#?\s*([1-6]|one|two|three|four|five|six|first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th))\b",
+    re.IGNORECASE,
+)
+
+
+def _find_referenced_idea(user_message: str, history: list[dict]) -> tuple[int | None, dict | None]:
+    """Detects when a user asks to elaborate/refine a specific numbered idea (e.g. 'elaborate 2')."""
+    match = _REFERENCED_IDEA_RE.search(user_message or "")
+    if not match:
+        # Also catch bare "#2" or "idea 2" or "2nd one"
+        alt = re.search(
+            r"(?:^|\s)(?:idea|option|#|number|point)\s*([1-6])\b|\b(first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th)\s+(?:idea|one|option)\b",
+            user_message or "",
+            re.IGNORECASE,
+        )
+        if not alt:
+            return None, None
+        raw_num = (alt.group(1) or alt.group(2) or "").lower()
+    else:
+        raw_num = match.group(1).lower()
+
+    idx = _ORDINAL_MAP.get(raw_num)
+    if not idx:
+        return None, None
+
+    # Find the most recent assistant message that actually contained ideas
+    for msg in reversed(history):
+        if msg.get("role") == "assistant" and msg.get("ideas"):
+            ideas = msg["ideas"]
+            if 1 <= idx <= len(ideas):
+                return idx, ideas[idx - 1]
+            break
+    return None, None
+
+
 def _format_user_prompt(
     *,
     user_message: str,
@@ -221,7 +269,11 @@ def _format_user_prompt(
     history: list[dict],
     trend_items: list[dict],
     brand_chunks: list[dict] | None = None,
+    past_chat_memories: list[dict] | None = None,
+    user_memories: list[str] | None = None,
+    session_summary: str = "",
     intent: str = "ideate",
+    referenced_idea: tuple[int | None, dict | None] = (None, None),
 ) -> str:
     channels = context.get("channels") or ["LinkedIn", "Instagram"]
     niche = (context.get("niche") or "").strip()
@@ -241,6 +293,11 @@ def _format_user_prompt(
         ctx_lines.append(f"- Region: {context['region']}")
 
     parts: list[str] = []
+    if user_memories:
+        parts.append(
+            "User's persistent preferences & rules (always respect these silently — never mention them robotically):\n"
+            + "\n".join(f"- {fact}" for fact in user_memories[:25])
+        )
     if ctx_lines:
         parts.append("Context:\n" + "\n".join(ctx_lines))
 
@@ -249,6 +306,11 @@ def _format_user_prompt(
         for idx, chunk in enumerate(brand_chunks, start=1):
             title = chunk.get("title") or "Brand note"
             parts.append(f"{idx}. {title}: {chunk.get('text', '')[:450]}")
+
+    if past_chat_memories:
+        parts.append("\nRelevant notes from past brainstorm chats (avoid repeating stale ideas, stay consistent):")
+        for idx, mem in enumerate(past_chat_memories, start=1):
+            parts.append(f"{idx}. {mem.get('title', 'Past chat')}: {mem.get('text', '')[:380]}")
 
     if trend_items:
         parts.append(
@@ -261,23 +323,42 @@ def _format_user_prompt(
                 f"   {item.get('snippet', '')}"
             )
 
+    if session_summary and session_summary.strip():
+        parts.append(f"\nEarlier in this conversation (summary):\n{session_summary.strip()}")
+
     if history:
         parts.append("\nConversation so far:")
         for msg in history[-8:]:
             role = "User" if msg.get("role") == "user" else "Assistant"
             text = (msg.get("content") or "").strip()
-            if msg.get("ideas"):
-                numbered = "; ".join(
-                    f"{i+1}. {idea.get('title', '')} ({idea.get('channel', '')})"
-                    for i, idea in enumerate(msg["ideas"][:6])
-                    if idea.get("title")
-                )
-                if numbered:
-                    text = f"{text}\n[Ideas shared: {numbered}]"
             parts.append(f"{role}: {text[:500]}")
+            if msg.get("ideas"):
+                idea_lines = []
+                for i, idea in enumerate(msg["ideas"][:6], start=1):
+                    if not idea.get("title"):
+                        continue
+                    details = [f"  {i}. {idea['title']} ({idea.get('channel', '')}{', ' + idea['format'] if idea.get('format') else ''})"]
+                    if idea.get("hook"):
+                        details.append(f"     Hook: {idea['hook']}")
+                    if idea.get("angle"):
+                        details.append(f"     Angle: {idea['angle']}")
+                    if idea.get("cta"):
+                        details.append(f"     CTA: {idea['cta']}")
+                    idea_lines.append("\n".join(details))
+                if idea_lines:
+                    parts.append("Ideas shared above:\n" + "\n".join(idea_lines))
 
     parts.append(f"\nUser message:\n{user_message.strip()}")
-    if intent == "followup":
+    ref_idx, ref_idea = referenced_idea
+    if ref_idx and ref_idea:
+        parts.append(
+            f"\nCRITICAL INSTRUCTION: The user is asking ONLY about Idea #{ref_idx}: \"{ref_idea.get('title', '')}\" "
+            f"({ref_idea.get('channel', '')}). "
+            f"Hook: {ref_idea.get('hook', '')} | Angle: {ref_idea.get('angle', '')}.\n"
+            f"DO NOT interpret '{ref_idx}' as a count of ideas, and DO NOT invent new unrelated ideas! "
+            f"Elaborate thoroughly and practically on Idea #{ref_idx} ONLY in your `reply` (full structure, slide-by-slide / beat-by-beat breakdown, sharper hook options, visual direction, and CTA) and return `\"ideas\": []`."
+        )
+    elif intent == "followup":
         parts.append(
             "\nGuidance: This is a conversational follow-up. Deliver the actual revised answer or ideas RIGHT NOW — do NOT stall or say 'give me a moment'."
         )
@@ -340,6 +421,10 @@ def run_ideation_turn(
     history: list[dict],
     fetch_trends: bool = True,
     use_brand_rag: bool = True,
+    session_summary: str = "",
+    user_memories: list[str] | None = None,
+    user_id: str | None = None,
+    session_id: str | None = None,
 ) -> dict:
     """Runs one conversational ideation turn with intent gating, Pinecone Brand RAG, and live trends."""
     intent = classify_intent(user_message, context, history)
@@ -363,15 +448,30 @@ def run_ideation_turn(
             "provider": None,
         }
 
+    ref_idx, ref_idea = _find_referenced_idea(user_message, history)
+    if ref_idea is not None:
+        intent = "followup"
+
     should_fetch_trends = bool(fetch_trends and intent == "ideate")
     search_query = _build_search_query(user_message, context)
 
     brand_chunks: list[dict] = []
-    if use_brand_rag and is_pinecone_configured() and search_query:
+    past_chat_memories: list[dict] = []
+    if use_brand_rag and is_pinecone_configured() and search_query and ref_idea is None:
         try:
             brand_chunks = query_brand_context(search_query, top_k=config.RAG_TOP_K)
         except Exception as exc:
             logger.warning("Pinecone Brand RAG query failed (continuing without it): %s", exc)
+        if intent == "ideate" and user_id:
+            try:
+                past_chat_memories = query_chat_memory(
+                    user_id=user_id,
+                    query=search_query,
+                    exclude_session_id=session_id,
+                    top_k=3,
+                )
+            except Exception as exc:
+                logger.warning("Pinecone chat_memory query failed: %s", exc)
 
     trend_items: list[dict] = []
     if should_fetch_trends and search_query:
@@ -386,7 +486,11 @@ def run_ideation_turn(
         history=history,
         trend_items=trend_items,
         brand_chunks=brand_chunks,
+        past_chat_memories=past_chat_memories,
+        user_memories=user_memories,
+        session_summary=session_summary,
         intent=intent,
+        referenced_idea=(ref_idx, ref_idea),
     )
 
     raw_text = ""
@@ -446,14 +550,18 @@ def run_ideation_turn(
 
     parsed = _extract_json_object(raw_text)
     reply = str(parsed.get("reply") or "").strip()
-    ideas = _sanitize_ideas(
-        parsed.get("ideas"),
-        allowed_urls=seen_urls,
-        default_channels=context.get("channels") or ["LinkedIn"],
+    ideas = (
+        []
+        if ref_idea is not None
+        else _sanitize_ideas(
+            parsed.get("ideas"),
+            allowed_urls=seen_urls,
+            default_channels=context.get("channels") or ["LinkedIn"],
+        )
     )
 
     # Guard against models roleplaying "Give me a sec..." / "I'm finalizing..." with no ideas
-    if _is_stalling_reply(reply, ideas) and has_configured_ai_provider():
+    if ref_idea is None and _is_stalling_reply(reply, ideas) and has_configured_ai_provider():
         logger.warning("Ideation model returned a stalling reply; retrying immediately.")
         retry_prompt = (
             f"{prompt}\n\n"

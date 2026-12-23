@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
-from ..models import BrandDocument, Campaign, IdeationMessage, IdeationSession, User
+from ..database import SessionLocal, get_db
+from ..models import BrandDocument, Campaign, IdeationMessage, IdeationSession, User, UserMemory
 from ..schemas import (
     BrandDocumentCreateRequest,
     BrandDocumentResponse,
@@ -23,17 +23,27 @@ from ..schemas import (
     IdeationSourceItem,
     IdeationSourceStatusItem,
     RagReindexResponse,
+    UserMemoryCreateRequest,
+    UserMemoryResponse,
 )
 from ..services.auth import get_current_user, resolve_approver
 from ..services.ideation_bot import run_ideation_turn
+from ..services.ideation_memory import (
+    add_user_memory,
+    list_user_memories,
+    maybe_extract_and_save_memory_async,
+    maybe_update_session_summary_async,
+)
 from ..services.pinecone_rag import (
     PineconeError,
     delete_by_source,
     index_brand_document,
     is_pinecone_configured,
     reindex_all_from_db,
+    safe_delete_chat_memory_async,
     safe_delete_source_async,
     safe_index_campaign_async,
+    safe_upsert_chat_memory_async,
 )
 from ..services.serializers import campaign_to_response
 from ..services.trend_sources import get_sources_status
@@ -156,6 +166,7 @@ def delete_ideation_session(
         )
     db.delete(session)
     db.commit()
+    safe_delete_chat_memory_async(session_id)
 
 
 @router.post("/sessions/{session_id}/chat", response_model=IdeationChatResponse)
@@ -201,6 +212,8 @@ def chat_ideation_session(
     db.commit()
     db.refresh(user_msg)
 
+    saved_memories = [m.fact for m in list_user_memories(db, current_user.user_id)]
+
     try:
         result = run_ideation_turn(
             user_message=payload.message.strip(),
@@ -208,6 +221,10 @@ def chat_ideation_session(
             history=history,
             fetch_trends=payload.fetchTrends,
             use_brand_rag=payload.useBrandRag,
+            session_summary=session.summary or "",
+            user_memories=saved_memories,
+            user_id=current_user.user_id,
+            session_id=session_id,
         )
     except Exception as exc:
         raise HTTPException(
@@ -229,6 +246,22 @@ def chat_ideation_session(
     db.commit()
     db.refresh(assistant_msg)
     db.refresh(session)
+
+    # Background long-term memory updates (non-blocking)
+    maybe_extract_and_save_memory_async(SessionLocal, current_user.user_id, payload.message.strip())
+    maybe_update_session_summary_async(SessionLocal, session_id)
+    if result.get("ideas") and not session.summary:
+        idea_titles = "; ".join(
+            f"{i.get('title', '')} ({i.get('channel', '')})"
+            for i in result["ideas"][:5]
+            if i.get("title")
+        )
+        safe_upsert_chat_memory_async(
+            user_id=current_user.user_id,
+            session_id=session_id,
+            title=session.title,
+            text=f"Topic: {session.title}\nIdeas discussed: {idea_titles}",
+        )
 
     total_messages = len(prior_rows) + 2
     return IdeationChatResponse(
@@ -393,3 +426,55 @@ def reindex_brand_rag(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
+
+
+def _memory_to_response(row: UserMemory) -> UserMemoryResponse:
+    return UserMemoryResponse(
+        memory_id=row.memory_id,
+        fact=row.fact,
+        source=row.source or "manual",
+        createdAt=row.created_at.isoformat() if row.created_at else "",
+    )
+
+
+@router.get("/memories", response_model=list[UserMemoryResponse])
+def get_user_memories_endpoint(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return [_memory_to_response(m) for m in list_user_memories(db, current_user.user_id)]
+
+
+@router.post(
+    "/memories",
+    response_model=UserMemoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_user_memory_endpoint(
+    payload: UserMemoryCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = add_user_memory(db, current_user.user_id, payload.fact, source="manual")
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That memory note already exists.",
+        )
+    return _memory_to_response(row)
+
+
+@router.delete("/memories/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user_memory_endpoint(
+    memory_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = db.get(UserMemory, memory_id)
+    if not row or row.user_id != current_user.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Memory note not found.",
+        )
+    db.delete(row)
+    db.commit()

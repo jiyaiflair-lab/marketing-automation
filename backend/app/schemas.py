@@ -596,3 +596,14 @@ class RagReindexResponse(BaseModel):
     docs: int = 0
     chunks: int = 0
     indexHost: str = ""
+
+
+class UserMemoryCreateRequest(BaseModel):
+    fact: str = Field(..., min_length=3, max_length=400)
+
+
+class UserMemoryResponse(BaseModel):
+    memory_id: str
+    fact: str
+    source: str = "manual"
+    createdAt: str = ""

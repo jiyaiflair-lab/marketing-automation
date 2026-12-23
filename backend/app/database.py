@@ -159,3 +159,13 @@ def init_db():
                     "ALTER TABLE content_items ADD COLUMN IF NOT EXISTS email_failed_count INTEGER NOT NULL DEFAULT 0"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE ideation_sessions ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE ideation_sessions ADD COLUMN IF NOT EXISTS summary_count INTEGER NOT NULL DEFAULT 0"
+                )
+            )

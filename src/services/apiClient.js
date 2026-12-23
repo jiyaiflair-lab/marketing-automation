@@ -461,6 +461,23 @@ export function reindexBrandRag() {
   })
 }
 
+export function fetchUserMemories() {
+  return requestJson('/ideation/memories')
+}
+
+export function createUserMemory(fact) {
+  return requestJson('/ideation/memories', {
+    method: 'POST',
+    body: JSON.stringify({ fact }),
+  })
+}
+
+export function deleteUserMemory(memoryId) {
+  return requestJson(`/ideation/memories/${encodeURIComponent(memoryId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())

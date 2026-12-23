@@ -446,3 +446,127 @@ def query_brand_context(query: str, *, top_k: int | None = None) -> list[dict]:
             }
         )
     return results
+
+
+CHAT_MEMORY_NAMESPACE = "chat_memory"
+
+
+def upsert_chat_memory(*, user_id: str, session_id: str, title: str, text: str) -> None:
+    """Stores a compact takeaway or rolling summary from a chat into Pinecone chat_memory."""
+    if not is_pinecone_configured() or not (text or "").strip():
+        return
+    host = get_or_create_index_host()
+    [vec] = embed_texts([text.strip()[:1200]], input_type="passage")
+    vector_id = f"chat_mem:{session_id}"
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.post(
+            f"{host}/vectors/upsert",
+            headers=_headers(),
+            json={
+                "namespace": CHAT_MEMORY_NAMESPACE,
+                "vectors": [
+                    {
+                        "id": vector_id,
+                        "values": vec,
+                        "metadata": {
+                            "user_id": user_id,
+                            "session_id": session_id,
+                            "title": (title or "Past brainstorm")[:160],
+                            "text": text.strip()[:900],
+                        },
+                    }
+                ],
+            },
+        )
+        if resp.status_code >= 400:
+            raise PineconeError(
+                f"Pinecone chat_memory upsert failed ({resp.status_code}): {resp.text[:300]}"
+            )
+
+
+def query_chat_memory(
+    *,
+    user_id: str,
+    query: str,
+    exclude_session_id: str | None = None,
+    top_k: int = 3,
+) -> list[dict]:
+    """Recalls relevant summaries/takeaways from the user's OTHER past ideation chats."""
+    if not is_pinecone_configured() or not (query or "").strip() or not user_id:
+        return []
+    host = get_or_create_index_host()
+    [query_vec] = embed_texts([query.strip()], input_type="query")
+    flt: dict = {"user_id": {"$eq": user_id}}
+    if exclude_session_id:
+        flt = {
+            "$and": [
+                {"user_id": {"$eq": user_id}},
+                {"session_id": {"$ne": exclude_session_id}},
+            ]
+        }
+
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.post(
+            f"{host}/query",
+            headers=_headers(),
+            json={
+                "namespace": CHAT_MEMORY_NAMESPACE,
+                "vector": query_vec,
+                "topK": top_k,
+                "includeMetadata": True,
+                "filter": flt,
+            },
+        )
+        if resp.status_code >= 400:
+            raise PineconeError(
+                f"Pinecone chat_memory query failed ({resp.status_code}): {resp.text[:300]}"
+            )
+        matches = resp.json().get("matches") or []
+
+    results: list[dict] = []
+    for m in matches:
+        score = float(m.get("score") or 0.0)
+        if score < 0.30:
+            continue
+        meta = m.get("metadata") or {}
+        results.append(
+            {
+                "sessionId": meta.get("session_id") or "",
+                "title": meta.get("title") or "Past brainstorm",
+                "score": round(score, 3),
+                "text": (meta.get("text") or "").strip(),
+            }
+        )
+    return results
+
+
+def delete_chat_memory_for_session(session_id: str) -> None:
+    if not is_pinecone_configured() or not session_id:
+        return
+    host = get_or_create_index_host()
+    with httpx.Client(timeout=20.0) as client:
+        client.post(
+            f"{host}/vectors/delete",
+            headers=_headers(),
+            json={
+                "namespace": CHAT_MEMORY_NAMESPACE,
+                "ids": [f"chat_mem:{session_id}"],
+            },
+        )
+
+
+def safe_delete_chat_memory_async(session_id: str) -> None:
+    if is_pinecone_configured():
+        _run_bg(delete_chat_memory_for_session, session_id)
+
+
+def safe_upsert_chat_memory_async(*, user_id: str, session_id: str, title: str, text: str) -> None:
+    if is_pinecone_configured() and user_id and (text or "").strip():
+        _run_bg(
+            lambda: upsert_chat_memory(
+                user_id=user_id,
+                session_id=session_id,
+                title=title,
+                text=text,
+            )
+        )

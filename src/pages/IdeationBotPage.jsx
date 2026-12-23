@@ -12,6 +12,7 @@ import {
   Globe,
   Loader2,
   MessageSquarePlus,
+  Plus,
   RefreshCw,
   Send,
   Sparkles,
@@ -25,12 +26,15 @@ import {
   convertIdeaToCampaign,
   createBrandDoc,
   createIdeationSession,
+  createUserMemory,
   deleteBrandDoc,
   deleteIdeationSession,
+  deleteUserMemory,
   fetchBrandDocs,
   fetchIdeationSessionDetail,
   fetchIdeationSessions,
   fetchIdeationSourcesStatus,
+  fetchUserMemories,
   reindexBrandRag,
   sendIdeationMessage,
 } from '../services/apiClient'
@@ -72,6 +76,10 @@ export function IdeationBotPage() {
   const [docForm, setDocForm] = useState({ title: '', filename: '', contentText: '' })
   const [savingDoc, setSavingDoc] = useState(false)
 
+  const [memories, setMemories] = useState([])
+  const [newMemoryFact, setNewMemoryFact] = useState('')
+  const [savingMemory, setSavingMemory] = useState(false)
+
   const [loadingSessions, setLoadingSessions] = useState(true)
   const [sending, setSending] = useState(false)
   const [creatingCampaignId, setCreatingCampaignId] = useState(null)
@@ -82,10 +90,12 @@ export function IdeationBotPage() {
     setExpandedSourcesIds((prev) => ({ ...prev, [messageId]: !prev[messageId] }))
   }
 
-  const scrollEndRef = useRef(null)
+  const messagesContainerRef = useRef(null)
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = messagesContainerRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [messages, sending])
 
   const loadSessionDetail = useCallback(async (sessionId) => {
@@ -114,14 +124,16 @@ export function IdeationBotPage() {
     let active = true
     ;(async () => {
       try {
-        const [srcList, sessList, docList] = await Promise.all([
+        const [srcList, sessList, docList, memList] = await Promise.all([
           fetchIdeationSourcesStatus().catch(() => []),
           fetchIdeationSessions().catch(() => []),
           fetchBrandDocs().catch(() => []),
+          fetchUserMemories().catch(() => []),
         ])
         if (!active) return
         setSourcesStatus(Array.isArray(srcList) ? srcList : [])
         setBrandDocs(Array.isArray(docList) ? docList : [])
+        setMemories(Array.isArray(memList) ? memList : [])
         const safeSessions = Array.isArray(sessList) ? sessList : []
         setSessions(safeSessions)
         if (safeSessions.length > 0) {
@@ -324,6 +336,44 @@ export function IdeationBotPage() {
     }
   }
 
+  const handleAddMemory = async (e) => {
+    e.preventDefault()
+    const fact = newMemoryFact.trim()
+    if (fact.length < 3 || savingMemory) return
+    setSavingMemory(true)
+    try {
+      const created = await createUserMemory(fact)
+      setMemories((prev) => [created, ...prev])
+      setNewMemoryFact('')
+      showToast({
+        title: 'Preference saved',
+        description: 'Remembered across all future chats.',
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Could not save preference',
+        description: error?.message || 'Unable to save memory note.',
+        type: 'error',
+      })
+    } finally {
+      setSavingMemory(false)
+    }
+  }
+
+  const handleDeleteMemory = async (memoryId) => {
+    try {
+      await deleteUserMemory(memoryId)
+      setMemories((prev) => prev.filter((m) => m.memory_id !== memoryId))
+    } catch (error) {
+      showToast({
+        title: 'Delete failed',
+        description: error?.message || 'Unable to remove preference.',
+        type: 'error',
+      })
+    }
+  }
+
   const handleUseInCampaign = async (idea) => {
     setCreatingCampaignId(idea.id)
     try {
@@ -348,9 +398,9 @@ export function IdeationBotPage() {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[260px_1fr]">
+    <div className="grid grid-cols-1 gap-5 lg:h-[calc(100vh-8rem)] lg:grid-cols-[260px_1fr] lg:overflow-hidden">
       {/* Left Rail: Sessions & Live Sources */}
-      <aside className="space-y-4">
+      <aside className="min-h-0 space-y-4 lg:overflow-y-auto lg:pr-1">
         <button
           type="button"
           onClick={handleNewChat}
@@ -472,6 +522,59 @@ export function IdeationBotPage() {
           )}
         </div>
 
+        {/* Saved Preferences (cross-chat persistent memory) */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+              <Sparkles className="h-3 w-3" />
+              Saved Preferences
+            </div>
+            <span className="text-[10px] font-medium text-slate-400">{memories.length}</span>
+          </div>
+          <form onSubmit={handleAddMemory} className="flex gap-1.5">
+            <input
+              type="text"
+              value={newMemoryFact}
+              onChange={(e) => setNewMemoryFact(e.target.value)}
+              placeholder="e.g. No emojis, B2B tone"
+              className="h-7 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={savingMemory || newMemoryFact.trim().length < 3}
+              aria-label="Add preference"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 dark:bg-indigo-500/15 dark:text-indigo-300"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </form>
+          {memories.length > 0 && (
+            <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto border-t border-slate-100 pt-2 dark:border-slate-800">
+              {memories.map((m) => (
+                <li
+                  key={m.memory_id}
+                  className="group flex items-start justify-between gap-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300"
+                >
+                  <span className="min-w-0 flex-1">
+                    {m.fact}
+                    {m.source === 'auto' && (
+                      <span className="ml-1 text-[9px] font-medium text-indigo-500">auto</span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteMemory(m.memory_id)}
+                    aria-label="Remove preference"
+                    className="shrink-0 rounded p-0.5 text-slate-400 opacity-0 hover:text-rose-600 group-hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         {/* Live Trend Sources */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
@@ -505,9 +608,9 @@ export function IdeationBotPage() {
       </aside>
 
       {/* Main Chat Column */}
-      <section className="flex min-h-[70vh] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="flex h-[calc(100vh-11rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs lg:h-full lg:min-h-0 dark:border-slate-800 dark:bg-slate-900">
         {/* Context Bar */}
-        <div className="space-y-3 border-b border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+        <div className="shrink-0 space-y-3 border-b border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40">
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
             <input
               type="text"
@@ -593,7 +696,10 @@ export function IdeationBotPage() {
         </div>
 
         {/* Messages — clean ChatGPT / Claude style stream */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+        <div
+          ref={messagesContainerRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8"
+        >
           {messages.length === 0 ? (
             <div className="mx-auto flex max-w-lg flex-col items-center justify-center py-16 text-center">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
@@ -772,13 +878,12 @@ export function IdeationBotPage() {
                   </div>
                 </div>
               )}
-              <div ref={scrollEndRef} />
             </div>
           )}
         </div>
 
         {/* Composer */}
-        <div className="border-t border-slate-100 bg-white px-4 py-3.5 sm:px-8 dark:border-slate-800 dark:bg-slate-900">
+        <div className="shrink-0 border-t border-slate-100 bg-white px-4 py-3.5 sm:px-8 dark:border-slate-800 dark:bg-slate-900">
           <form
             onSubmit={(e) => {
               e.preventDefault()
