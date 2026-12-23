@@ -86,6 +86,16 @@ IDEATION_TREND_TIMEOUT_SECONDS = max(
     2.0, float(os.getenv("IDEATION_TREND_TIMEOUT_SECONDS", "8.0"))
 )
 
+# Pinecone Vector RAG (Internal Brand Knowledge, Campaigns & Past Posts)
+PINECONE_API_KEY = os.getenv("PINECONE_API_KEY", "").strip()
+PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "marketflow-brand-rag").strip()
+PINECONE_INDEX_HOST = os.getenv("PINECONE_INDEX_HOST", "").strip().rstrip("/")
+PINECONE_EMBED_MODEL = os.getenv("PINECONE_EMBED_MODEL", "multilingual-e5-large").strip()
+PINECONE_CLOUD = os.getenv("PINECONE_CLOUD", "aws").strip()
+PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1").strip()
+PINECONE_NAMESPACE = os.getenv("PINECONE_NAMESPACE", "brand").strip()
+RAG_TOP_K = max(1, min(15, int(os.getenv("RAG_TOP_K", "5"))))
+
 AUTH_SECRET_KEY = os.getenv(
     "AUTH_SECRET_KEY",
     "marketflow-dev-secret-change-in-production",

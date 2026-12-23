@@ -6,8 +6,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Campaign, IdeationMessage, IdeationSession, User
+from ..models import BrandDocument, Campaign, IdeationMessage, IdeationSession, User
 from ..schemas import (
+    BrandDocumentCreateRequest,
+    BrandDocumentResponse,
     CampaignResponse,
     CreateIdeationSessionRequest,
     IdeationChatRequest,
@@ -20,9 +22,19 @@ from ..schemas import (
     IdeationSessionSummaryResponse,
     IdeationSourceItem,
     IdeationSourceStatusItem,
+    RagReindexResponse,
 )
 from ..services.auth import get_current_user, resolve_approver
 from ..services.ideation_bot import run_ideation_turn
+from ..services.pinecone_rag import (
+    PineconeError,
+    delete_by_source,
+    index_brand_document,
+    is_pinecone_configured,
+    reindex_all_from_db,
+    safe_delete_source_async,
+    safe_index_campaign_async,
+)
 from ..services.serializers import campaign_to_response
 from ..services.trend_sources import get_sources_status
 
@@ -195,6 +207,7 @@ def chat_ideation_session(
             context=session.context or {},
             history=history,
             fetch_trends=payload.fetchTrends,
+            use_brand_rag=payload.useBrandRag,
         )
     except Exception as exc:
         raise HTTPException(
@@ -277,4 +290,106 @@ def convert_idea_to_campaign(
     db.add(campaign)
     db.commit()
     db.refresh(campaign)
+    safe_index_campaign_async(campaign)
     return campaign_to_response(campaign)
+
+
+def _brand_doc_to_response(row: BrandDocument) -> BrandDocumentResponse:
+    return BrandDocumentResponse(
+        doc_id=row.doc_id,
+        title=row.title,
+        filename=row.filename or "",
+        chunkCount=int(row.chunk_count or 0),
+        uploadedByName=row.uploaded_by_name,
+        createdAt=row.created_at.isoformat() if row.created_at else "",
+    )
+
+
+@router.get("/rag/docs", response_model=list[BrandDocumentResponse])
+def list_brand_docs(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    rows = db.execute(
+        select(BrandDocument).order_by(BrandDocument.created_at.desc())
+    ).scalars().all()
+    return [_brand_doc_to_response(row) for row in rows]
+
+
+@router.post(
+    "/rag/docs",
+    response_model=BrandDocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_brand_doc(
+    payload: BrandDocumentCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not is_pinecone_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PINECONE_API_KEY is not configured in backend/.env.",
+        )
+
+    doc = BrandDocument(
+        doc_id=f"bdoc-{uuid.uuid4().hex[:10]}",
+        title=payload.title.strip(),
+        filename=(payload.filename or "").strip(),
+        content_text=payload.contentText.strip(),
+        chunk_count=0,
+        uploaded_by_name=current_user.name,
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+
+    try:
+        chunk_count = index_brand_document(doc)
+        doc.chunk_count = chunk_count
+        db.commit()
+        db.refresh(doc)
+    except PineconeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Saved document in PostgreSQL, but Pinecone indexing failed: {exc}",
+        ) from exc
+
+    return _brand_doc_to_response(doc)
+
+
+@router.delete("/rag/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_brand_doc(
+    doc_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    doc = db.get(BrandDocument, doc_id)
+    if not doc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Brand document not found.",
+        )
+    db.delete(doc)
+    db.commit()
+    safe_delete_source_async("brand_doc", doc_id)
+
+
+@router.post("/rag/reindex", response_model=RagReindexResponse)
+def reindex_brand_rag(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    if not is_pinecone_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PINECONE_API_KEY is not configured in backend/.env.",
+        )
+    try:
+        result = reindex_all_from_db(db)
+        return RagReindexResponse(**result)
+    except PineconeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc

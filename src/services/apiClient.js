@@ -438,6 +438,29 @@ export function convertIdeaToCampaign({ idea, context }) {
   })
 }
 
+export function fetchBrandDocs() {
+  return requestJson('/ideation/rag/docs')
+}
+
+export function createBrandDoc({ title, filename = '', contentText }) {
+  return requestJson('/ideation/rag/docs', {
+    method: 'POST',
+    body: JSON.stringify({ title, filename, contentText }),
+  })
+}
+
+export function deleteBrandDoc(docId) {
+  return requestJson(`/ideation/rag/docs/${encodeURIComponent(docId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function reindexBrandRag() {
+  return requestJson('/ideation/rag/reindex', {
+    method: 'POST',
+  })
+}
+
 export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())

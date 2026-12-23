@@ -7,6 +7,7 @@ import httpx
 
 from .. import config
 from .ai_router import generate_with_routing, has_configured_ai_provider
+from .pinecone_rag import is_pinecone_configured, query_brand_context
 from .trend_sources import gather_trends
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,9 @@ Return ONLY valid JSON with this exact shape (no markdown fences, no commentary 
 Rules:
 - Only include URLs in `sourceUrls` that came directly from the provided sources or live search results. Never invent URLs, stats, or dates.
 - Tailor ideas to the selected channels (LinkedIn, Instagram, Email, Internal Announcement) and target audience.
-- If the user's message is a simple greeting or clarification question that doesn't call for new ideas, return `"ideas": []` and ask a quick focused question in `"reply"`.
+- When the user asks for ideas (e.g. "give me ideas", "ideas for..."), ALWAYS populate `ideas` with 3 to 5 concrete ideas immediately — never reply saying "let's build some ideas, what do you think?" with an empty `ideas` array.
+- Only return `"ideas": []` if the user's message is a simple greeting or clarification question that doesn't ask for ideas.
+- Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes for quoted phrases inside strings.
 - Keep ideas concrete, actionable, and free of generic fluff."""
 
 
@@ -59,12 +62,26 @@ def _extract_json_object(raw: str) -> dict:
         pass
     match = re.search(r"\{[\s\S]*\}", text)
     if match:
+        candidate = match.group(0)
         try:
-            parsed = json.loads(match.group(0))
+            parsed = json.loads(candidate)
             if isinstance(parsed, dict):
                 return parsed
         except Exception:
             pass
+        # Recover "reply" even if the model emitted unescaped inner double quotes
+        reply_match = re.search(
+            r'"reply"\s*:\s*"([\s\S]*?)"\s*,\s*"ideas"\s*:',
+            candidate,
+        )
+        if reply_match:
+            recovered = reply_match.group(1).replace('\\"', '"').replace("\\n", "\n").strip()
+            return {"reply": recovered, "ideas": []}
+    # Never dump raw JSON wrapper objects straight into the chat bubble
+    if text.startswith("{") and '"reply"' in text:
+        fallback = re.sub(r'^\{\s*"reply"\s*:\s*"?', "", text)
+        fallback = re.sub(r'"?\s*,?\s*"ideas"\s*:[\s\S]*$', "", fallback).strip()
+        return {"reply": fallback or "I hit a formatting hiccup — please try again.", "ideas": []}
     return {"reply": text, "ideas": []}
 
 
@@ -111,6 +128,7 @@ def _format_user_prompt(
     context: dict,
     history: list[dict],
     trend_items: list[dict],
+    brand_chunks: list[dict] | None = None,
 ) -> str:
     channels = context.get("channels") or ["LinkedIn", "Instagram"]
     parts = [
@@ -121,6 +139,16 @@ def _format_user_prompt(
         f"- Target Channels: {', '.join(channels)}",
         f"- Region: {context.get('region') or 'US'}",
     ]
+
+    if brand_chunks:
+        parts.append(
+            "\nInternal Brand Knowledge & Past Content (from Pinecone RAG — align voice/positioning to these and avoid repeating old topics verbatim):"
+        )
+        for idx, chunk in enumerate(brand_chunks, start=1):
+            label = chunk.get("sourceType", "brand_doc").replace("_", " ").title()
+            title = chunk.get("title") or "Untitled"
+            platform = f" · {chunk['platform']}" if chunk.get("platform") else ""
+            parts.append(f"{idx}. [{label}{platform}] {title}\n   {chunk.get('text', '')[:500]}")
 
     if trend_items:
         parts.append("\nLive Trend & News Signals (cite exact URLs in sourceUrls when relevant):")
@@ -202,11 +230,19 @@ def run_ideation_turn(
     context: dict,
     history: list[dict],
     fetch_trends: bool = True,
+    use_brand_rag: bool = True,
 ) -> dict:
-    """Runs one conversational ideation turn with live trends + LLM synthesis."""
+    """Runs one conversational ideation turn with Pinecone Brand RAG + live trends + LLM synthesis."""
+    search_query = _build_search_query(user_message, context)
+    brand_chunks: list[dict] = []
+    if use_brand_rag and is_pinecone_configured():
+        try:
+            brand_chunks = query_brand_context(search_query, top_k=config.RAG_TOP_K)
+        except Exception as exc:
+            logger.warning("Pinecone Brand RAG query failed (continuing without it): %s", exc)
+
     trend_items: list[dict] = []
     if fetch_trends:
-        search_query = _build_search_query(user_message, context)
         try:
             trend_items = gather_trends(search_query, geo=context.get("region") or "US")
         except Exception as exc:
@@ -217,6 +253,7 @@ def run_ideation_turn(
         context=context,
         history=history,
         trend_items=trend_items,
+        brand_chunks=brand_chunks,
     )
 
     raw_text = ""
@@ -247,7 +284,7 @@ def run_ideation_turn(
         )
         provider_label = f"{prov} ({mdl})"
 
-    # Merge sources (deduped by URL)
+    # Merge web sources (deduped by URL) + brand RAG references (using rag:// marker filtered out on UI link)
     merged_sources: list[dict] = []
     seen_urls: set[str] = set()
     for src in [*grounding_sources, *trend_items]:
@@ -258,6 +295,23 @@ def run_ideation_turn(
         merged_sources.append(src)
         if len(merged_sources) >= config.IDEATION_MAX_SOURCES:
             break
+
+    # Append internal brand knowledge hits so the UI can show which brand docs grounded the answer
+    seen_brand: set[str] = set()
+    for chunk in brand_chunks:
+        key = f"{chunk.get('sourceType')}:{chunk.get('sourceId')}"
+        if key in seen_brand:
+            continue
+        seen_brand.add(key)
+        merged_sources.append(
+            {
+                "title": chunk.get("title") or "Brand Doc",
+                "url": f"brand://{chunk.get('sourceType')}/{chunk.get('sourceId')}",
+                "source": "Brand RAG",
+                "snippet": (chunk.get("text") or "")[:160],
+                "publishedAt": None,
+            }
+        )
 
     parsed = _extract_json_object(raw_text)
     reply = str(parsed.get("reply") or "").strip()
@@ -272,6 +326,9 @@ def run_ideation_turn(
             if ideas
             else "Here's what I found based on the latest signals."
         )
+
+    if brand_chunks and provider_label and "unconfigured" not in provider_label:
+        provider_label = f"{provider_label} + Pinecone RAG"
 
     return {
         "content": reply,

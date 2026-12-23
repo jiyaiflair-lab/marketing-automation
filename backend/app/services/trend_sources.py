@@ -55,6 +55,13 @@ def get_sources_status() -> list[dict]:
             "requiresKey": True,
             "envKey": "GNEWS_API_KEY",
         },
+        {
+            "id": "pinecone_rag",
+            "label": "Pinecone Brand RAG",
+            "configured": bool(config.PINECONE_API_KEY),
+            "requiresKey": True,
+            "envKey": "PINECONE_API_KEY",
+        },
     ]
 
 

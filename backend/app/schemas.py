@@ -561,6 +561,7 @@ class IdeationChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     context: IdeationContext | None = None
     fetchTrends: bool = True
+    useBrandRag: bool = True
 
 
 class IdeationChatResponse(BaseModel):
@@ -572,3 +573,26 @@ class IdeationChatResponse(BaseModel):
 class IdeationIdeaToCampaignRequest(BaseModel):
     idea: IdeationIdea
     context: IdeationContext = Field(default_factory=IdeationContext)
+
+
+class BrandDocumentCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    filename: str = Field(default="", max_length=255)
+    contentText: str = Field(..., min_length=10, max_length=200000)
+
+
+class BrandDocumentResponse(BaseModel):
+    doc_id: str
+    title: str
+    filename: str = ""
+    chunkCount: int = 0
+    uploadedByName: str | None = None
+    createdAt: str = ""
+
+
+class RagReindexResponse(BaseModel):
+    campaigns: int = 0
+    posts: int = 0
+    docs: int = 0
+    chunks: int = 0
+    indexHost: str = ""

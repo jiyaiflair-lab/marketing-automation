@@ -14,6 +14,7 @@ from ..schemas import (
 )
 from ..services.auth import get_current_user, require_approver, resolve_approver
 from ..services.notifications import dispatch_notification
+from ..services.pinecone_rag import safe_index_content_async
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -228,6 +229,7 @@ def review_approval_item(
     db.commit()
     db.refresh(item)
     if payload.decision == "approve":
+        safe_index_content_async(item)
         dispatch_notification(
             db,
             "content_approved",

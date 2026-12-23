@@ -49,6 +49,7 @@ from ..services.linkedin import (
     publish_content_item_to_linkedin,
 )
 from ..services.notifications import dispatch_notification
+from ..services.pinecone_rag import safe_delete_source_async, safe_index_content_async
 from ..services.serializers import content_to_response, generation_to_response
 
 router = APIRouter(prefix="/api/content", tags=["content"])
@@ -797,6 +798,7 @@ def mark_content_published(
     ]
     db.commit()
     db.refresh(item)
+    safe_index_content_async(item)
 
     dispatch_notification(
         db,
@@ -832,6 +834,7 @@ def delete_content_item(
     delete_media_file(item.image_url)
     db.delete(item)
     db.commit()
+    safe_delete_source_async("post", content_id)
     return None
 
 

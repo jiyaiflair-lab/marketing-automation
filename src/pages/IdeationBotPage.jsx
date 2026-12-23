@@ -4,24 +4,32 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Database,
   ExternalLink,
+  FilePlus2,
   Globe,
   Lightbulb,
   Loader2,
   MessageSquarePlus,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useToast } from '../context/ToastContext'
 import { CHANNELS, OBJECTIVES } from '../data/briefOptions'
 import {
   convertIdeaToCampaign,
+  createBrandDoc,
   createIdeationSession,
+  deleteBrandDoc,
   deleteIdeationSession,
+  fetchBrandDocs,
   fetchIdeationSessionDetail,
   fetchIdeationSessions,
   fetchIdeationSourcesStatus,
+  reindexBrandRag,
   sendIdeationMessage,
 } from '../services/apiClient'
 import { saveCampaign, setActiveCampaignId } from '../services/contentStore'
@@ -54,6 +62,13 @@ export function IdeationBotPage() {
   const [context, setContext] = useState(EMPTY_CONTEXT)
   const [input, setInput] = useState('')
   const [fetchTrends, setFetchTrends] = useState(true)
+  const [useBrandRag, setUseBrandRag] = useState(true)
+
+  const [brandDocs, setBrandDocs] = useState([])
+  const [syncingRag, setSyncingRag] = useState(false)
+  const [docModalOpen, setDocModalOpen] = useState(false)
+  const [docForm, setDocForm] = useState({ title: '', filename: '', contentText: '' })
+  const [savingDoc, setSavingDoc] = useState(false)
 
   const [loadingSessions, setLoadingSessions] = useState(true)
   const [sending, setSending] = useState(false)
@@ -92,12 +107,14 @@ export function IdeationBotPage() {
     let active = true
     ;(async () => {
       try {
-        const [srcList, sessList] = await Promise.all([
+        const [srcList, sessList, docList] = await Promise.all([
           fetchIdeationSourcesStatus().catch(() => []),
           fetchIdeationSessions().catch(() => []),
+          fetchBrandDocs().catch(() => []),
         ])
         if (!active) return
         setSourcesStatus(Array.isArray(srcList) ? srcList : [])
+        setBrandDocs(Array.isArray(docList) ? docList : [])
         const safeSessions = Array.isArray(sessList) ? sessList : []
         setSessions(safeSessions)
         if (safeSessions.length > 0) {
@@ -179,6 +196,7 @@ export function IdeationBotPage() {
         message: text,
         context,
         fetchTrends,
+        useBrandRag,
       })
 
       setSessions((prev) => {
@@ -213,6 +231,89 @@ export function IdeationBotPage() {
       window.setTimeout(() => setCopiedIdeaId(null), 1600)
     } catch {
       // Clipboard unavailable
+    }
+  }
+
+  const handleReindexRag = async () => {
+    setSyncingRag(true)
+    try {
+      const res = await reindexBrandRag()
+      showToast({
+        title: 'Synced to Pinecone',
+        description: `Indexed ${res.campaigns} campaigns, ${res.posts} posts, and ${res.docs} brand docs (${res.chunks} chunks).`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Pinecone sync failed',
+        description: error?.message || 'Check PINECONE_API_KEY in backend/.env.',
+        type: 'error',
+      })
+    } finally {
+      setSyncingRag(false)
+    }
+  }
+
+  const handleDocFileChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = String(reader.result || '')
+      setDocForm((prev) => ({
+        ...prev,
+        filename: file.name,
+        title: prev.title || file.name.replace(/\.[^.]+$/, ''),
+        contentText: text,
+      }))
+    }
+    reader.readAsText(file)
+  }
+
+  const handleSaveBrandDoc = async (e) => {
+    e.preventDefault()
+    if (!docForm.title.trim() || docForm.contentText.trim().length < 10) return
+    setSavingDoc(true)
+    try {
+      const created = await createBrandDoc({
+        title: docForm.title.trim(),
+        filename: docForm.filename,
+        contentText: docForm.contentText.trim(),
+      })
+      setBrandDocs((prev) => [created, ...prev])
+      setDocForm({ title: '', filename: '', contentText: '' })
+      setDocModalOpen(false)
+      showToast({
+        title: 'Brand doc indexed',
+        description: `"${created.title}" split into ${created.chunkCount} vector chunks in Pinecone.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Could not index brand doc',
+        description: error?.message || 'Unable to upload brand knowledge.',
+        type: 'error',
+      })
+    } finally {
+      setSavingDoc(false)
+    }
+  }
+
+  const handleDeleteBrandDoc = async (docId) => {
+    try {
+      await deleteBrandDoc(docId)
+      setBrandDocs((prev) => prev.filter((d) => d.doc_id !== docId))
+      showToast({
+        title: 'Brand doc removed',
+        description: 'Deleted from PostgreSQL and Pinecone.',
+        type: 'info',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Delete failed',
+        description: error?.message || 'Unable to delete brand document.',
+        type: 'error',
+      })
     }
   }
 
@@ -295,6 +396,71 @@ export function IdeationBotPage() {
                   </div>
                 )
               })}
+            </div>
+          )}
+        </div>
+
+        {/* Brand Knowledge (Pinecone RAG) */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+              <Database className="h-3 w-3" />
+              Brand Memory (RAG)
+            </div>
+            <span
+              className={[
+                'rounded-full px-1.5 py-0.5 text-[9px] font-semibold',
+                sourcesStatus.find((s) => s.id === 'pinecone_rag')?.configured
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800',
+              ].join(' ')}
+            >
+              {sourcesStatus.find((s) => s.id === 'pinecone_rag')?.configured
+                ? 'Active'
+                : 'No Key'}
+            </span>
+          </div>
+
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={syncingRag}
+              onClick={handleReindexRag}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <RefreshCw className={`h-3 w-3 ${syncingRag ? 'animate-spin' : ''}`} />
+              {syncingRag ? 'Syncing...' : 'Sync DB'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDocModalOpen(true)}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-50 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300"
+            >
+              <FilePlus2 className="h-3 w-3" />
+              Add Doc
+            </button>
+          </div>
+
+          {brandDocs.length > 0 && (
+            <div className="mt-2.5 space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+              {brandDocs.map((doc) => (
+                <div
+                  key={doc.doc_id}
+                  className="group flex items-center justify-between gap-1.5 text-[11px] text-slate-600 dark:text-slate-300"
+                >
+                  <span className="truncate" title={`${doc.title} (${doc.chunkCount} chunks)`}>
+                    {doc.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBrandDoc(doc.doc_id)}
+                    aria-label={`Delete ${doc.title}`}
+                    className="shrink-0 rounded p-0.5 text-slate-400 opacity-0 hover:text-rose-600 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -396,15 +562,26 @@ export function IdeationBotPage() {
               })}
             </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={fetchTrends}
-                onChange={(e) => setFetchTrends(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              Pull live trends
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={useBrandRag}
+                  onChange={(e) => setUseBrandRag(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Use brand memory
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={fetchTrends}
+                  onChange={(e) => setFetchTrends(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Pull live trends
+              </label>
+            </div>
           </div>
         </div>
 
@@ -536,19 +713,30 @@ export function IdeationBotPage() {
                         <span className="text-[10px] font-semibold text-slate-400 uppercase">
                           Sources:
                         </span>
-                        {msg.sources.map((src) => (
-                          <a
-                            key={src.url}
-                            href={src.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                            title={`${src.source} — ${src.title}`}
-                          >
-                            <span className="truncate">{src.title}</span>
-                            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                          </a>
-                        ))}
+                        {msg.sources.map((src) =>
+                          String(src.url || '').startsWith('brand://') ? (
+                            <span
+                              key={src.url}
+                              title={src.snippet || src.title}
+                              className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+                            >
+                              <Database className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">{src.title}</span>
+                            </span>
+                          ) : (
+                            <a
+                              key={src.url}
+                              href={src.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              title={`${src.source} — ${src.title}`}
+                            >
+                              <span className="truncate">{src.title}</span>
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </a>
+                          )
+                        )}
                       </div>
                     )}
                   </div>
@@ -601,6 +789,83 @@ export function IdeationBotPage() {
           </button>
         </form>
       </section>
+
+      {docModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveBrandDoc}
+            className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Add Brand Knowledge Document
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDocModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Upload a <code className="font-mono">.txt</code>, <code className="font-mono">.md</code>,
+              or <code className="font-mono">.csv</code> file — or paste brand guidelines, product
+              details, tone rules, or FAQs. Saved in PostgreSQL and indexed in Pinecone.
+            </p>
+            <input
+              type="file"
+              accept=".txt,.md,.csv,text/plain,text/markdown"
+              onChange={handleDocFileChange}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100 dark:text-slate-300"
+            />
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Title *
+              </label>
+              <input
+                type="text"
+                required
+                value={docForm.title}
+                onChange={(e) => setDocForm((p) => ({ ...p, title: e.target.value }))}
+                placeholder="e.g. Brand Voice Guide 2026"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Content *
+              </label>
+              <textarea
+                rows={7}
+                required
+                minLength={10}
+                value={docForm.contentText}
+                onChange={(e) => setDocForm((p) => ({ ...p, contentText: e.target.value }))}
+                placeholder="Paste your brand overview, target personas, product differentiators, prohibited claims, tone examples..."
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDocModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingDoc || !docForm.title.trim() || docForm.contentText.trim().length < 10}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+              >
+                {savingDoc && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Save &amp; Index
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

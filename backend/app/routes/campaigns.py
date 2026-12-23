@@ -7,6 +7,7 @@ from ..database import get_db
 from ..models import Campaign, ContentItem, User
 from ..schemas import CampaignDetailResponse, CampaignPayload, CampaignResponse
 from ..services.auth import get_current_user, resolve_approver
+from ..services.pinecone_rag import safe_index_campaign_async
 from ..services.serializers import campaign_to_response, content_to_response
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
@@ -74,6 +75,7 @@ def save_or_submit_campaign(
 
     db.commit()
     db.refresh(record)
+    safe_index_campaign_async(record)
     return campaign_to_response(record)
 
 
