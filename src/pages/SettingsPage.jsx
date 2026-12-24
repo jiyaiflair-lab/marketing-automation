@@ -27,13 +27,18 @@ import { useToast } from '../context/ToastContext'
 import { normalizeTones } from '../data/briefOptions'
 import {
   disconnectGmail,
+  disconnectGoogleCalendar,
   disconnectLinkedIn,
   fetchGmailStatus,
+  fetchGoogleCalendars,
+  fetchGoogleCalendarStatus,
   fetchLinkedInStatus,
   fetchNotificationSettings,
   getGmailAuthUrl,
+  getGoogleCalendarAuthUrl,
   getLinkedInAuthUrl,
   saveNotificationSettings,
+  selectGoogleCalendar,
   sendGmailTestEmail,
 } from '../services/apiClient'
 import {
@@ -99,6 +104,9 @@ export function SettingsPage() {
   const [gmailStatus, setGmailStatus] = useState(null)
   const [gmailLoading, setGmailLoading] = useState(false)
   const [gmailTestSending, setGmailTestSending] = useState(false)
+  const [gcalStatus, setGcalStatus] = useState(null)
+  const [gcalCalendars, setGcalCalendars] = useState([])
+  const [gcalLoading, setGcalLoading] = useState(false)
   const [notificationConfig, setNotificationConfig] = useState({
     configured: false,
     enabled: true,
@@ -149,17 +157,35 @@ export function SettingsPage() {
     }
   }, [])
 
+  const loadGoogleCalendarConnection = useCallback(async () => {
+    try {
+      const data = await fetchGoogleCalendarStatus()
+      setGcalStatus(data)
+      if (data?.connected && isApprover) {
+        const list = await fetchGoogleCalendars().catch(() => [])
+        setGcalCalendars(Array.isArray(list) ? list : [])
+      } else {
+        setGcalCalendars([])
+      }
+    } catch {
+      // Backend offline or unavailable
+    }
+  }, [isApprover])
+
   useEffect(() => {
     loadLinkedInConnection()
     loadGmailConnection()
+    loadGoogleCalendarConnection()
     loadNotificationConfig()
-  }, [loadLinkedInConnection, loadGmailConnection, loadNotificationConfig])
+  }, [loadLinkedInConnection, loadGmailConnection, loadGoogleCalendarConnection, loadNotificationConfig])
 
   useEffect(() => {
     const liFlag = searchParams.get('linkedin')
     const liError = searchParams.get('linkedin_error')
     const gmailFlag = searchParams.get('gmail')
     const gmailError = searchParams.get('gmail_error')
+    const gcalFlag = searchParams.get('gcal')
+    const gcalError = searchParams.get('gcal_error')
     if (liFlag === 'connected') {
       showToast({
         title: 'LinkedIn connected',
@@ -190,8 +216,85 @@ export function SettingsPage() {
         type: 'error',
       })
       setSearchParams({}, { replace: true })
+    } else if (gcalFlag === 'connected') {
+      showToast({
+        title: 'Google Calendar connected',
+        description: 'Scheduled posts will now sync to Google Calendar.',
+        type: 'success',
+      })
+      setSearchParams({}, { replace: true })
+      loadGoogleCalendarConnection()
+    } else if (gcalError) {
+      showToast({
+        title: 'Google Calendar connection failed',
+        description: gcalError,
+        type: 'error',
+      })
+      setSearchParams({}, { replace: true })
     }
-  }, [searchParams, setSearchParams, showToast, loadLinkedInConnection, loadGmailConnection])
+  }, [searchParams, setSearchParams, showToast, loadLinkedInConnection, loadGmailConnection, loadGoogleCalendarConnection])
+
+  const handleConnectGoogle = async () => {
+    setGcalLoading(true)
+    try {
+      const redirectUrl = `${window.location.origin}/settings`
+      const { authUrl } = await getGoogleCalendarAuthUrl(redirectUrl)
+      if (!authUrl) {
+        throw new Error('Backend did not return a Google authorization URL.')
+      }
+      window.location.assign(authUrl)
+    } catch (error) {
+      setGcalLoading(false)
+      showToast({
+        title: 'Cannot start Google sign-in',
+        description: error?.message || 'Check Google OAuth credentials in backend/.env.',
+        type: 'error',
+      })
+    }
+  }
+
+  const handleDisconnectGoogle = async () => {
+    setGcalLoading(true)
+    try {
+      const next = await disconnectGoogleCalendar()
+      setGcalStatus(next)
+      setGcalCalendars([])
+      showToast({
+        title: 'Google Calendar disconnected',
+        description: 'Scheduled posts remain saved in MarketFlow AI.',
+        type: 'info',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Disconnect failed',
+        description: error?.message || 'Unable to disconnect Google Calendar.',
+        type: 'error',
+      })
+    } finally {
+      setGcalLoading(false)
+    }
+  }
+
+  const handleSelectGoogleCalendar = async (calendarId, calendarName) => {
+    setGcalLoading(true)
+    try {
+      const updated = await selectGoogleCalendar(calendarId, calendarName)
+      setGcalStatus(updated)
+      showToast({
+        title: 'Calendar updated',
+        description: `Scheduled posts now sync to "${updated.selectedCalendarName}".`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Update failed',
+        description: error?.message || 'Unable to update selected calendar.',
+        type: 'error',
+      })
+    } finally {
+      setGcalLoading(false)
+    }
+  }
 
   const handleConnectGmail = async () => {
     setGmailLoading(true)
@@ -540,12 +643,18 @@ export function SettingsPage() {
           gmailStatus={gmailStatus}
           gmailLoading={gmailLoading}
           gmailTestSending={gmailTestSending}
+          gcalStatus={gcalStatus}
+          gcalCalendars={gcalCalendars}
+          gcalLoading={gcalLoading}
           canManage={isApprover}
           onConnectLinkedIn={handleConnectLinkedIn}
           onDisconnectLinkedIn={handleDisconnectLinkedIn}
           onConnectGmail={handleConnectGmail}
           onDisconnectGmail={handleDisconnectGmail}
           onSendGmailTest={handleSendGmailTest}
+          onConnectGoogle={handleConnectGoogle}
+          onDisconnectGoogle={handleDisconnectGoogle}
+          onSelectGoogleCalendar={handleSelectGoogleCalendar}
         />
 
         {isApprover && <TeamSection currentUser={user} />}

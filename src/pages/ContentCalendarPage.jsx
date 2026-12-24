@@ -14,6 +14,7 @@ import {
   cancelScheduleOnBackend,
   disconnectGoogleCalendar,
   disconnectLinkedIn,
+  fetchGmailStatus,
   fetchGoogleCalendarEvents,
   fetchGoogleCalendars,
   fetchGoogleCalendarStatus,
@@ -94,6 +95,7 @@ export function ContentCalendarPage() {
   const [selectedGoogleEvent, setSelectedGoogleEvent] = useState(null)
   const [linkedinStatus, setLinkedinStatus] = useState(null)
   const [linkedinLoading, setLinkedinLoading] = useState(false)
+  const [gmailStatus, setGmailStatus] = useState(null)
   const [retryingId, setRetryingId] = useState(null)
   const prevStatusesRef = useRef(new Map())
 
@@ -619,6 +621,12 @@ export function ContentCalendarPage() {
     }
   }
 
+  useEffect(() => {
+    fetchGmailStatus()
+      .then(setGmailStatus)
+      .catch(() => {})
+  }, [])
+
   return (
     <div className="space-y-6">
       <CalendarToolbar
@@ -627,10 +635,9 @@ export function ContentCalendarPage() {
         approvedCount={approvedItems.length}
         canManage={isApprover}
         gcalStatus={gcalStatus}
-        gcalCalendars={gcalCalendars}
         gcalLoading={gcalLoading}
         linkedinStatus={linkedinStatus}
-        linkedinLoading={linkedinLoading}
+        gmailStatus={gmailStatus}
         onPrev={handlePrev}
         onNext={handleNext}
         onToday={handleToday}
@@ -639,9 +646,6 @@ export function ContentCalendarPage() {
           setScheduleInitialDateKey('')
           setScheduleModalOpen(true)
         }}
-        onConnectGoogle={handleConnectGoogle}
-        onDisconnectGoogle={handleDisconnectGoogle}
-        onSelectGoogleCalendar={handleSelectGoogleCalendar}
         onRefreshGoogleEvents={async () => {
           if (isApprover) {
             const syncRes = await syncScheduledPostsToGoogle(timeZone).catch(() => ({
@@ -653,8 +657,6 @@ export function ContentCalendarPage() {
           }
           await loadGoogleEvents(gcalStatus)
         }}
-        onConnectLinkedIn={handleConnectLinkedIn}
-        onDisconnectLinkedIn={handleDisconnectLinkedIn}
       />
 
       <CalendarGrid
