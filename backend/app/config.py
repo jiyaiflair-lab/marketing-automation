@@ -22,18 +22,25 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
 
 AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "45"))
 
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+BACKEND_PUBLIC_URL = os.getenv(
+    "BACKEND_PUBLIC_URL",
+    "http://localhost:8000",
+).strip().rstrip("/")
+FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").strip().rstrip("/")
+
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE_REDIRECT_URI = os.getenv(
     "GOOGLE_REDIRECT_URI",
-    "http://localhost:8000/api/google-calendar/callback",
+    f"{BACKEND_PUBLIC_URL}/api/google-calendar/callback",
 ).strip()
 
 LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "").strip()
 LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
 LINKEDIN_REDIRECT_URI = os.getenv(
     "LINKEDIN_REDIRECT_URI",
-    "http://localhost:8000/api/linkedin/callback",
+    f"{BACKEND_PUBLIC_URL}/api/linkedin/callback",
 ).strip()
 LINKEDIN_SCHEDULER_ENABLED = os.getenv("LINKEDIN_SCHEDULER_ENABLED", "true").strip().lower() not in (
     "0",
@@ -57,7 +64,7 @@ GMAIL_CLIENT_SECRET = (
 )
 GMAIL_REDIRECT_URI = os.getenv(
     "GMAIL_REDIRECT_URI",
-    "http://localhost:8000/api/gmail/callback",
+    f"{BACKEND_PUBLIC_URL}/api/gmail/callback",
 ).strip()
 GMAIL_SENDER_NAME = os.getenv("GMAIL_SENDER_NAME", "").strip()
 GMAIL_SCHEDULER_ENABLED = os.getenv("GMAIL_SCHEDULER_ENABLED", "true").strip().lower() not in (
@@ -71,10 +78,6 @@ GMAIL_SCHEDULER_INTERVAL_SECONDS = max(
 GMAIL_SEND_DELAY_SECONDS = max(
     0.0, float(os.getenv("GMAIL_SEND_DELAY_SECONDS", "0.25"))
 )
-BACKEND_PUBLIC_URL = os.getenv(
-    "BACKEND_PUBLIC_URL",
-    "http://localhost:8000",
-).strip().rstrip("/")
 
 # Content Ideation Bot — Live Trend & Search APIs (all optional; Gemini Search Grounding + Google Trends RSS work with zero new keys)
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
@@ -96,10 +99,13 @@ PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1").strip()
 PINECONE_NAMESPACE = os.getenv("PINECONE_NAMESPACE", "brand").strip()
 RAG_TOP_K = max(1, min(15, int(os.getenv("RAG_TOP_K", "5"))))
 
-AUTH_SECRET_KEY = os.getenv(
-    "AUTH_SECRET_KEY",
-    "marketflow-dev-secret-change-in-production",
-).strip()
+_DEFAULT_AUTH_SECRET = "marketflow-dev-secret-change-in-production"
+AUTH_SECRET_KEY = os.getenv("AUTH_SECRET_KEY", _DEFAULT_AUTH_SECRET).strip()
+if APP_ENV == "production" and (not AUTH_SECRET_KEY or AUTH_SECRET_KEY == _DEFAULT_AUTH_SECRET):
+    raise RuntimeError(
+        "AUTH_SECRET_KEY must be set to a strong random value when APP_ENV=production. "
+        "Generate one with: python3 -c \"import secrets; print(secrets.token_urlsafe(48))\""
+    )
 AUTH_TOKEN_EXPIRE_HOURS = max(1, int(os.getenv("AUTH_TOKEN_EXPIRE_HOURS", "168")))
 
 # Cloudflare Workers AI (Text-to-Image)
@@ -112,8 +118,6 @@ CLOUDFLARE_IMAGE_MODEL = os.getenv(
 CLOUDFLARE_WORKER_URL = os.getenv("CLOUDFLARE_WORKER_URL", "").strip()
 IMAGE_TIMEOUT_SECONDS = float(os.getenv("IMAGE_TIMEOUT_SECONDS", "60"))
 MEDIA_DIR = BASE_DIR / "media" / "generated"
-
-FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173").strip().rstrip("/")
 
 # Optional default n8n Webhook defaults (can also be configured in Settings -> Notifications)
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "").strip()
