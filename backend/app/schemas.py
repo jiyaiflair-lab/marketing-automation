@@ -408,6 +408,22 @@ class NotificationSettingsUpdateRequest(BaseModel):
     events: dict[str, bool] = Field(default_factory=dict)
 
 
+class InAppNotificationResponse(BaseModel):
+    id: str
+    event: str
+    severity: str = "info"
+    title: str
+    description: str = ""
+    actionUrl: str = "/library"
+    unread: bool = True
+    createdAt: str = ""
+
+
+class InAppNotificationListResponse(BaseModel):
+    items: list[InAppNotificationResponse] = Field(default_factory=list)
+    unreadCount: int = 0
+
+
 class GmailStatusResponse(BaseModel):
     configured: bool
     connected: bool

@@ -152,7 +152,7 @@ def _build_search_query(user_message: str, context: dict) -> str:
 
 
 _STALLING_REPLY_RE = re.compile(
-    r"\b(?:give\s+me\s+(?:a\s+)?(?:sec|second|moment|minute)|"
+    r"\b(?:give\s+me\s+(?:just\s+)?(?:a\s+)?(?:sec|second|moment|minute)|"
     r"i'?m\s+(?:still\s+)?(?:cooking|working\s+on|finalizing|drafting|putting\s+together|preparing)|"
     r"was\s+finalizing|"
     r"hang\s+tight|"

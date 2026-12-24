@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Bell,
@@ -16,13 +16,29 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
-import { MOCK_NOTIFICATIONS } from '../../data/mockData'
 import { useContentStore } from '../../hooks/useContentStore'
 import { useSettingsStore } from '../../hooks/useSettingsStore'
+import {
+  fetchInAppNotifications,
+  markAllInAppNotificationsRead,
+  markInAppNotificationRead,
+} from '../../services/apiClient'
 import { setActiveCampaignId } from '../../services/contentStore'
 import { getInitials } from '../../services/settingsStore'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { StatusBadge } from '../ui/StatusBadge'
+
+function formatRelativeTime(iso) {
+  if (!iso) return ''
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return ''
+  const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000)
+  if (diffSec < 60) return 'Just now'
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`
+  if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
 
 /**
  * Top application bar with live Cmd/Ctrl+K global search, notifications, theme toggle, and user profile.
@@ -43,13 +59,30 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS)
+  const [notifications, setNotifications] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const notificationsRef = useRef(null)
   const profileRef = useRef(null)
   const searchContainerRef = useRef(null)
   const searchInputRef = useRef(null)
 
-  const unreadCount = notifications.filter((n) => n.unread).length
+  const loadNotifications = useCallback(async () => {
+    try {
+      const data = await fetchInAppNotifications(25)
+      if (Array.isArray(data?.items)) {
+        setNotifications(data.items)
+        setUnreadCount(Number(data.unreadCount || 0))
+      }
+    } catch {
+      // Keep existing list if backend is temporarily unreachable
+    }
+  }, [])
+
+  useEffect(() => {
+    loadNotifications()
+    const timer = window.setInterval(loadNotifications, 30000)
+    return () => window.clearInterval(timer)
+  }, [loadNotifications])
 
   const searchResults = useMemo(() => {
     const q = searchValue.trim().toLowerCase()
@@ -137,8 +170,28 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
     }
   }
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((item) => ({ ...item, unread: false })))
+    setUnreadCount(0)
+    try {
+      await markAllInAppNotificationsRead()
+    } catch {
+      loadNotifications()
+    }
+  }
+
+  const handleClickNotification = async (item) => {
+    setNotificationsOpen(false)
+    if (item.unread) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n))
+      )
+      setUnreadCount((prev) => Math.max(0, prev - 1))
+      markInAppNotificationRead(item.id).catch(() => {})
+    }
+    if (item.actionUrl) {
+      navigate(item.actionUrl)
+    }
   }
 
   const showAvatar =
@@ -274,8 +327,10 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
           <button
             type="button"
             onClick={() => {
-              setNotificationsOpen((prev) => !prev)
+              const nextOpen = !notificationsOpen
+              setNotificationsOpen(nextOpen)
               setProfileOpen(false)
+              if (nextOpen) loadNotifications()
             }}
             aria-label="Notifications"
             aria-expanded={notificationsOpen}
@@ -309,35 +364,47 @@ export function TopBar({ pageTitle, onOpenMobileMenu }) {
                   </button>
                 )}
               </div>
-              <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                {notifications.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-slate-50/80 dark:hover:bg-white/[0.03]"
-                  >
-                    <span
-                      className={[
-                        'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                        item.unread
-                          ? 'bg-indigo-600 dark:bg-violet-400'
-                          : 'bg-slate-300 dark:bg-slate-700',
-                      ].join(' ')}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {item.title}
-                        </p>
-                        <span className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">
-                          {item.time}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                        {item.description}
-                      </p>
-                    </div>
+              <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-white/[0.06]">
+                {notifications.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                    You&apos;re all caught up — no notifications yet.
                   </div>
-                ))}
+                ) : (
+                  notifications.map((item) => {
+                    const dotColor = !item.unread
+                      ? 'bg-slate-300 dark:bg-slate-700'
+                      : item.severity === 'error'
+                        ? 'bg-rose-500 dark:bg-rose-400'
+                        : item.severity === 'warning'
+                          ? 'bg-amber-500 dark:bg-amber-400'
+                          : item.severity === 'success'
+                            ? 'bg-emerald-500 dark:bg-emerald-400'
+                            : 'bg-indigo-600 dark:bg-violet-400'
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleClickNotification(item)}
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50/80 dark:hover:bg-white/[0.03]"
+                      >
+                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotColor}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {item.title}
+                            </p>
+                            <span className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">
+                              {formatRelativeTime(item.createdAt)}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                            {item.description}
+                          </p>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
               </div>
             </div>
           )}

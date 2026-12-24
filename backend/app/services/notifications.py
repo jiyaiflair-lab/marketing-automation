@@ -3,12 +3,14 @@ import logging
 import threading
 from typing import Any
 from urllib.parse import urlparse
+import uuid
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..models import ContentItem, NotificationSettings
+from ..models import ContentItem, InAppNotification, NotificationSettings, User
 
 logger = logging.getLogger(__name__)
 
@@ -356,6 +358,124 @@ def _deliver_payload(webhook_url: str, webhook_secret: str, payload: dict[str, A
     thread.start()
 
 
+def _build_relative_action_url(
+    event_name: str, *, campaign_id: str | None = None, content_id: str | None = None
+) -> str:
+    if event_name == "submitted_for_approval":
+        return f"/approvals?contentId={content_id}" if content_id else "/approvals"
+    if event_name in ("drafts_generated", "changes_requested", "content_rejected"):
+        if campaign_id and content_id:
+            return f"/create?campaignId={campaign_id}&contentId={content_id}"
+        if campaign_id:
+            return f"/create?campaignId={campaign_id}"
+        return "/create"
+    if event_name in ("linkedin_token_expiring", "linkedin_token_expired"):
+        return "/settings#settings-integrations"
+    if event_name == "manual_publish_due" and content_id:
+        return f"/library?contentId={content_id}"
+    return "/library"
+
+
+def _record_in_app_notification(
+    db: Session,
+    *,
+    event_name: str,
+    target_audience: str,
+    severity: str,
+    headline: str,
+    summary: str,
+    campaign_id: str | None = None,
+    content_id: str | None = None,
+) -> None:
+    try:
+        row = InAppNotification(
+            notification_id=f"ntf-{uuid.uuid4().hex[:10]}",
+            event=event_name,
+            target_audience=target_audience,
+            severity=severity,
+            title=(headline or event_name)[:300],
+            description=(summary or "").strip()[:600],
+            action_url=_build_relative_action_url(
+                event_name, campaign_id=campaign_id, content_id=content_id
+            ),
+            read_by_user_ids=[],
+        )
+        db.add(row)
+        db.commit()
+    except Exception as exc:
+        logger.warning("Failed to record in-app notification '%s': %s", event_name, exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
+def list_in_app_notifications(db: Session, user: User, limit: int = 25) -> dict[str, Any]:
+    allowed_audiences = ("team", "approvers", "both") if user.role == "approver" else ("team", "both")
+    rows = (
+        db.execute(
+            select(InAppNotification)
+            .where(InAppNotification.target_audience.in_(allowed_audiences))
+            .order_by(InAppNotification.created_at.desc())
+            .limit(limit)
+        )
+        .scalars()
+        .all()
+    )
+    items: list[dict[str, Any]] = []
+    unread_count = 0
+    for row in rows:
+        is_unread = user.user_id not in (row.read_by_user_ids or [])
+        if is_unread:
+            unread_count += 1
+        items.append(
+            {
+                "id": row.notification_id,
+                "event": row.event,
+                "severity": row.severity,
+                "title": row.title,
+                "description": row.description,
+                "actionUrl": row.action_url or "/library",
+                "unread": is_unread,
+                "createdAt": row.created_at.isoformat() if row.created_at else "",
+            }
+        )
+    return {"items": items, "unreadCount": unread_count}
+
+
+def mark_in_app_notification_read(db: Session, notification_id: str, user_id: str) -> bool:
+    row = db.get(InAppNotification, notification_id)
+    if not row:
+        return False
+    readers = list(row.read_by_user_ids or [])
+    if user_id not in readers:
+        readers.append(user_id)
+        row.read_by_user_ids = readers
+        db.commit()
+    return True
+
+
+def mark_all_in_app_notifications_read(db: Session, user: User) -> int:
+    allowed_audiences = ("team", "approvers", "both") if user.role == "approver" else ("team", "both")
+    rows = (
+        db.execute(
+            select(InAppNotification).where(InAppNotification.target_audience.in_(allowed_audiences))
+        )
+        .scalars()
+        .all()
+    )
+    updated = 0
+    for row in rows:
+        readers = list(row.read_by_user_ids or [])
+        if user.user_id not in readers:
+            readers.append(user.user_id)
+            row.read_by_user_ids = readers
+            updated += 1
+    if updated:
+        db.commit()
+    return updated
+
+
 def dispatch_notification(
     db: Session,
     event_name: str,
@@ -378,6 +498,18 @@ def dispatch_notification(
     meta = EVENT_METADATA.get(event_name)
     if not meta:
         return False
+
+    # Always persist in-app notification so the TopBar bell stays live even if Slack is paused
+    _record_in_app_notification(
+        db,
+        event_name=event_name,
+        target_audience=meta["targetAudience"],
+        severity=meta["severity"],
+        headline=headline,
+        summary=summary,
+        campaign_id=(item.campaign_id if item else campaign_id),
+        content_id=(item.content_id if item else None),
+    )
 
     settings = get_or_create_notification_settings(db)
     clean_url, webhook_secret = get_env_webhook_config()
@@ -440,11 +572,6 @@ def notify_linkedin_expiry_if_needed(
             settings.last_expiry_alert_kind = ""
             settings.last_expiry_alert_at = None
             db.commit()
-        return False
-
-    clean_url, _ = get_env_webhook_config()
-    events = normalized_event_preferences(settings.events)
-    if not settings.enabled or not clean_url or not events.get("linkedinExpiry", True):
         return False
 
     kind = "expired" if needs_reconnect else "expiring_soon"

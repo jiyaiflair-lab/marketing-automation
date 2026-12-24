@@ -478,6 +478,22 @@ export function deleteUserMemory(memoryId) {
   })
 }
 
+export function fetchInAppNotifications(limit = 25) {
+  return requestJson(`/notifications?limit=${encodeURIComponent(limit)}`)
+}
+
+export function markInAppNotificationRead(notificationId) {
+  return requestJson(`/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: 'POST',
+  })
+}
+
+export function markAllInAppNotificationsRead() {
+  return requestJson('/notifications/read-all', {
+    method: 'POST',
+  })
+}
+
 export function fetchAuditLog({ search = '', category = 'all', platform = 'All' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())

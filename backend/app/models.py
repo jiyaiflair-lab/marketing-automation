@@ -319,3 +319,17 @@ class UserMemory(Base):
     fact: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="manual")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class InAppNotification(Base):
+    __tablename__ = "in_app_notifications"
+
+    notification_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    target_audience: Mapped[str] = mapped_column(String(32), nullable=False, default="team")
+    severity: Mapped[str] = mapped_column(String(24), nullable=False, default="info")
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    action_url: Mapped[str] = mapped_column(String(500), nullable=False, default="/library")
+    read_by_user_ids: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
