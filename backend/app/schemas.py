@@ -597,6 +597,12 @@ class BrandDocumentCreateRequest(BaseModel):
     contentText: str = Field(..., min_length=10, max_length=200000)
 
 
+class BrandDocumentPdfUploadRequest(BaseModel):
+    title: str = Field(default="", max_length=200)
+    filename: str = Field(default="document.pdf", max_length=255)
+    pdfData: str = Field(..., min_length=10)
+
+
 class BrandDocumentResponse(BaseModel):
     doc_id: str
     title: str

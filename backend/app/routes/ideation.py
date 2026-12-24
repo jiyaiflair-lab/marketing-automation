@@ -1,4 +1,7 @@
+import base64
 from datetime import datetime, timezone
+import shutil
+import subprocess
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,6 +12,7 @@ from ..database import SessionLocal, get_db
 from ..models import BrandDocument, Campaign, IdeationMessage, IdeationSession, User, UserMemory
 from ..schemas import (
     BrandDocumentCreateRequest,
+    BrandDocumentPdfUploadRequest,
     BrandDocumentResponse,
     CampaignResponse,
     CreateIdeationSessionRequest,
@@ -386,6 +390,114 @@ def create_brand_doc(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Saved document in PostgreSQL, but Pinecone indexing failed: {exc}",
+        ) from exc
+
+    return _brand_doc_to_response(doc)
+
+
+@router.post(
+    "/rag/docs/upload-pdf",
+    response_model=BrandDocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_brand_doc_pdf(
+    payload: BrandDocumentPdfUploadRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not is_pinecone_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PINECONE_API_KEY is not configured in backend/.env.",
+        )
+
+    raw = (payload.pdfData or "").strip()
+    if "," in raw and raw.lower().startswith("data:"):
+        header, b64_part = raw.split(",", 1)
+        if "pdf" not in header.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file must be a PDF.",
+            )
+    else:
+        b64_part = raw
+
+    try:
+        pdf_bytes = base64.b64decode(b64_part, validate=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid base64 PDF data.",
+        ) from exc
+
+    if not pdf_bytes.startswith(b"%PDF"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is not a valid PDF document.",
+        )
+    if len(pdf_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="PDF must be 10 MB or smaller.",
+        )
+
+    pdftotext_bin = shutil.which("pdftotext")
+    if not pdftotext_bin:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PDF text extraction tool (pdftotext) is not installed on the server.",
+        )
+
+    try:
+        proc = subprocess.run(
+            [pdftotext_bin, "-layout", "-", "-"],
+            input=pdf_bytes,
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to read PDF: {exc}",
+        ) from exc
+
+    if proc.returncode != 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not extract text from PDF. Make sure it isn't password-protected.",
+        )
+
+    extracted = proc.stdout.decode("utf-8", errors="ignore").strip()
+    if len(extracted) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="PDF appears to contain no selectable text (scanned image PDFs aren't supported yet).",
+        )
+
+    safe_filename = (payload.filename or "document.pdf").strip()[:255]
+    title = (payload.title or "").strip() or safe_filename.rsplit(".", 1)[0] or "PDF Document"
+    doc = BrandDocument(
+        doc_id=f"bdoc-{uuid.uuid4().hex[:10]}",
+        title=title[:200],
+        filename=safe_filename,
+        content_text=extracted[:200000],
+        chunk_count=0,
+        uploaded_by_name=current_user.name,
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+
+    try:
+        chunk_count = index_brand_document(doc)
+        doc.chunk_count = chunk_count
+        db.commit()
+        db.refresh(doc)
+    except PineconeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Saved PDF in PostgreSQL, but Pinecone indexing failed: {exc}",
         ) from exc
 
     return _brand_doc_to_response(doc)

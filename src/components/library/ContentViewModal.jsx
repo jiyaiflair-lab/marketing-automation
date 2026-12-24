@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Calendar, Check, CheckCircle2, Copy, Download, Edit3, ExternalLink, FolderInput, Loader2, Mail, RotateCw, Send, X } from 'lucide-react'
+import { AlertTriangle, Calendar, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, Download, Edit3, ExternalLink, FolderInput, Loader2, Mail, RotateCw, Send, X } from 'lucide-react'
 import { formatToneDisplay, isAutoPublishChannel } from '../../data/briefOptions'
+import { fetchContentEmailSends } from '../../services/apiClient'
 import { PlatformBadge } from '../ui/PlatformBadge'
 import { PostAuditTrail } from '../ui/PostAuditTrail'
 import { StatusBadge } from '../ui/StatusBadge'
@@ -24,11 +25,38 @@ export function ContentViewModal({
 }) {
   const [copied, setCopied] = useState(false)
   const [livePostUrl, setLivePostUrl] = useState('')
+  const [emailLogOpen, setEmailLogOpen] = useState(false)
+  const [emailLogLoading, setEmailLogLoading] = useState(false)
+  const [emailLogError, setEmailLogError] = useState('')
+  const [emailSends, setEmailSends] = useState([])
   useEffect(() => {
     setLivePostUrl('')
     setCopied(false)
+    setEmailLogOpen(false)
+    setEmailLogError('')
+    setEmailSends([])
   }, [content?.content_id])
   if (!content) return null
+
+  const hasEmailDeliveryData =
+    content.platform === 'Email' &&
+    ((content.emailSentCount || 0) > 0 || (content.emailFailedCount || 0) > 0)
+
+  const handleToggleEmailLog = async () => {
+    const nextOpen = !emailLogOpen
+    setEmailLogOpen(nextOpen)
+    if (!nextOpen || emailSends.length > 0 || emailLogLoading) return
+    setEmailLogLoading(true)
+    setEmailLogError('')
+    try {
+      const rows = await fetchContentEmailSends(content.content_id)
+      setEmailSends(Array.isArray(rows) ? rows : [])
+    } catch (err) {
+      setEmailLogError(err?.message || 'Unable to load delivery log.')
+    } finally {
+      setEmailLogLoading(false)
+    }
+  }
 
   const isManualChannel = !isAutoPublishChannel(content.platform)
   const canMarkPublished =
@@ -240,55 +268,136 @@ export function ContentViewModal({
             </div>
           )}
 
-          {canMarkPublished && (
-            <button
-              type="button"
-              disabled={markingPublished}
-              onClick={() => onMarkPublished(content, { postUrl: livePostUrl })}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:opacity-60"
-            >
-              {markingPublished ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" />
-              )}
-              {markingPublished ? 'Saving...' : 'Mark as Published'}
-            </button>
-          )}
           {content.platform === 'Email' && content.status === 'Published' && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-              <Mail className="h-4 w-4 shrink-0" />
-              <span className="font-medium">
-                Email sent to {content.emailSentCount || 0} recipient
-                {content.emailSentCount === 1 ? '' : 's'}
-                {content.emailFailedCount > 0 ? ` (${content.emailFailedCount} failed)` : ''}
-                {content.publishedAt ? ` · ${new Date(content.publishedAt).toLocaleString()}` : ''}
-              </span>
+            <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 shrink-0" />
+                  <span className="font-medium">
+                    Email sent to {content.emailSentCount || 0} recipient
+                    {content.emailSentCount === 1 ? '' : 's'}
+                    {content.emailFailedCount > 0 ? ` (${content.emailFailedCount} failed)` : ''}
+                    {content.publishedAt ? ` · ${new Date(content.publishedAt).toLocaleString()}` : ''}
+                  </span>
+                </div>
+                {hasEmailDeliveryData && (
+                  <button
+                    type="button"
+                    onClick={handleToggleEmailLog}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-white dark:bg-slate-900/60 dark:text-emerald-200"
+                  >
+                    Delivery Log
+                    {emailLogOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </div>
+              {emailLogOpen && (
+                <div className="overflow-hidden rounded-lg border border-emerald-200/70 bg-white text-slate-700 dark:border-emerald-500/20 dark:bg-slate-950/70 dark:text-slate-200">
+                  {emailLogLoading ? (
+                    <div className="flex items-center gap-2 px-3 py-3 text-xs text-slate-500">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Loading recipients...
+                    </div>
+                  ) : emailLogError ? (
+                    <p className="px-3 py-2.5 text-xs text-rose-600 dark:text-rose-400">{emailLogError}</p>
+                  ) : emailSends.length === 0 ? (
+                    <p className="px-3 py-2.5 text-xs text-slate-500">No recipient logs found.</p>
+                  ) : (
+                    <div className="max-h-52 overflow-y-auto">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900">
+                          <tr>
+                            <th className="px-3 py-1.5">Recipient</th>
+                            <th className="px-3 py-1.5">Status</th>
+                            <th className="px-3 py-1.5">Sent / Error</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {emailSends.map((row) => (
+                            <tr key={row.send_id}>
+                              <td className="px-3 py-1.5">
+                                <span className="font-medium text-slate-800 dark:text-slate-100">
+                                  {row.recipientEmail}
+                                </span>
+                                {row.recipientName && (
+                                  <span className="ml-1.5 text-slate-400">({row.recipientName})</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-1.5 whitespace-nowrap">
+                                <span
+                                  className={
+                                    row.status === 'sent'
+                                      ? 'rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                                      : 'rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
+                                  }
+                                >
+                                  {row.status}
+                                </span>
+                              </td>
+                              <td className="max-w-[200px] truncate px-3 py-1.5 text-slate-500 dark:text-slate-400" title={row.error || ''}>
+                                {row.error
+                                  ? row.error
+                                  : row.sentAt
+                                    ? new Date(row.sentAt).toLocaleString()
+                                    : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
-          {canMarkPublished && (
-            <button
-              type="button"
-              disabled={markingPublished}
-              onClick={() => onMarkPublished(content, { postUrl: livePostUrl })}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:opacity-60"
-            >
-              {markingPublished ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" />
-              )}
-              {markingPublished ? 'Saving...' : 'Mark as Published'}
-            </button>
-          )}
           {content.platform === 'Email' && content.status === 'Failed' && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <p className="font-semibold">Email campaign send failed</p>
-                <p className="mt-0.5">{content.publishError || 'Check your Gmail connection and contacts list.'}</p>
+            <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div>
+                    <p className="font-semibold">Email campaign send failed</p>
+                    <p className="mt-0.5">{content.publishError || 'Check your Gmail connection and contacts list.'}</p>
+                  </div>
+                </div>
+                {hasEmailDeliveryData && (
+                  <button
+                    type="button"
+                    onClick={handleToggleEmailLog}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-white dark:bg-slate-900/60 dark:text-rose-200"
+                  >
+                    Delivery Log
+                    {emailLogOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                )}
               </div>
+              {emailLogOpen && (
+                <div className="overflow-hidden rounded-lg border border-rose-200/70 bg-white text-slate-700 dark:border-rose-500/20 dark:bg-slate-950/70 dark:text-slate-200">
+                  {emailLogLoading ? (
+                    <div className="flex items-center gap-2 px-3 py-3 text-xs text-slate-500">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Loading recipients...
+                    </div>
+                  ) : emailLogError ? (
+                    <p className="px-3 py-2.5 text-xs text-rose-600">{emailLogError}</p>
+                  ) : emailSends.length === 0 ? (
+                    <p className="px-3 py-2.5 text-xs text-slate-500">No recipient logs found.</p>
+                  ) : (
+                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                      {emailSends.map((row) => (
+                        <div key={row.send_id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px]">
+                          <span className="truncate font-medium">{row.recipientEmail}</span>
+                          <span className={row.status === 'sent' ? 'text-emerald-600' : 'truncate text-rose-600'}>
+                            {row.error || row.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

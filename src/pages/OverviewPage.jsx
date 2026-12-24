@@ -53,6 +53,7 @@ export function OverviewPage() {
   const totalCount = contents.length
   const pendingCount = contents.filter((item) => item.status === 'Pending Approval').length
   const scheduledCount = contents.filter((item) => item.status === 'Scheduled').length
+  const readyToPublishCount = contents.filter((item) => item.status === 'Ready to Publish').length
   const publishedCount = contents.filter((item) => item.status === 'Published').length
   const draftCount = contents.filter((item) => item.status === 'Draft').length
   const changesRequestedCount = contents.filter(
@@ -83,7 +84,10 @@ export function OverviewPage() {
       id: 'scheduled-posts',
       title: 'Scheduled Posts',
       value: String(scheduledCount),
-      change: 'Queued on calendar',
+      change:
+        readyToPublishCount > 0
+          ? `${readyToPublishCount} ready to publish now`
+          : 'Queued on calendar',
       tone: 'violet',
       icon: CalendarClock,
     },
@@ -134,6 +138,28 @@ export function OverviewPage() {
           </Link>
         </div>
       </div>
+
+      {/* Action Banner: Ready to Publish manual posts */}
+      {readyToPublishCount > 0 && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-fuchsia-200/90 bg-fuchsia-50/80 px-4 py-3 text-xs text-fuchsia-900 sm:flex-row sm:items-center sm:justify-between dark:border-fuchsia-500/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-fuchsia-500" />
+            <span>
+              <span className="font-semibold">
+                {readyToPublishCount} manual post{readyToPublishCount === 1 ? '' : 's'} Ready to Publish.
+              </span>{' '}
+              Open Content Library to copy text, download visuals, and mark as Published.
+            </span>
+          </div>
+          <Link
+            to="/library?status=Ready%20to%20Publish"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-fuchsia-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-fuchsia-500"
+          >
+            View Posts
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* 4 Summary Cards */}
       <section

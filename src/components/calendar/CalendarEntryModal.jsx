@@ -3,12 +3,16 @@ import {
   AlertTriangle,
   CalendarClock,
   CalendarX2,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Loader2,
+  Mail,
   Send,
   X,
 } from 'lucide-react'
+import { isAutoPublishChannel } from '../../data/briefOptions'
 import {
   formatDisplayDateTime,
   isFutureDateTime,
@@ -39,6 +43,8 @@ export function CalendarEntryModal({
   onReschedule,
   onCancelSchedule,
   onPublishLinkedIn,
+  onSendEmail,
+  onMarkPublished,
   onConnectLinkedIn,
 }) {
   const [datePart, setDatePart] = useState('')
@@ -47,6 +53,8 @@ export function CalendarEntryModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
   const [isPublishing, setIsPublishing] = useState(false)
+  const [livePostUrl, setLivePostUrl] = useState('')
+  const [copied, setCopied] = useState(false)
 
   const entryId = entry?.content_id || null
   const entryScheduledAt = entry?.scheduledAt || ''
@@ -60,6 +68,8 @@ export function CalendarEntryModal({
     setIsSubmitting(false)
     setIsCancelling(false)
     setIsPublishing(false)
+    setLivePostUrl('')
+    setCopied(false)
   }, [entryId, entryScheduledAt])
 
   if (!entry) return null
@@ -67,8 +77,42 @@ export function CalendarEntryModal({
   const minDate = toLocalDateKey(new Date())
   const busy = isSubmitting || isCancelling || isPublishing
   const isLinkedIn = entry.platform === 'LinkedIn'
+  const isEmail = entry.platform === 'Email'
+  const isManualChannel = !isAutoPublishChannel(entry.platform)
   const isPublished = entry.status === 'Published'
   const isFailed = entry.status === 'Failed'
+
+  const handleCopyText = async () => {
+    try {
+      await navigator.clipboard.writeText(entry.text || '')
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  const handleSendEmailClick = async () => {
+    if (!onSendEmail) return
+    setError('')
+    setIsPublishing(true)
+    try {
+      await onSendEmail(entry.content_id)
+    } finally {
+      setIsPublishing(false)
+    }
+  }
+
+  const handleMarkPublishedClick = async () => {
+    if (!onMarkPublished) return
+    setError('')
+    setIsPublishing(true)
+    try {
+      await onMarkPublished(entry.content_id, { postUrl: livePostUrl })
+    } finally {
+      setIsPublishing(false)
+    }
+  }
 
   const handleRescheduleSubmit = async (e) => {
     e.preventDefault()
@@ -161,9 +205,21 @@ export function CalendarEntryModal({
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
           <div>
-            <span className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-              Post Preview
-            </span>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="block text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Post Preview
+              </span>
+              {isManualChannel && (
+                <button
+                  type="button"
+                  onClick={handleCopyText}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                >
+                  {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                  {copied ? 'Copied' : 'Copy Text'}
+                </button>
+              )}
+            </div>
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-sm leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
               {entry.text}
             </div>
@@ -208,6 +264,35 @@ export function CalendarEntryModal({
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
+            </div>
+          )}
+
+          {isManualChannel && entry.status === 'Ready to Publish' && (
+            <div className="space-y-2 rounded-xl border border-fuchsia-200/90 bg-fuchsia-50/75 p-3.5 text-xs text-fuchsia-900 dark:border-fuchsia-500/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200">
+              <p className="font-semibold">Ready to publish manually on {entry.platform}</p>
+              <p className="text-[11px] opacity-90">
+                Copy the text above, post it on {entry.platform}, then click Mark as Published.
+              </p>
+              {canManage && (
+                <input
+                  type="url"
+                  value={livePostUrl}
+                  onChange={(e) => setLivePostUrl(e.target.value)}
+                  placeholder="Optional: live post URL"
+                  className="h-8 w-full rounded-lg border border-fuchsia-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-fuchsia-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              )}
+            </div>
+          )}
+
+          {isEmail && isPublished && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <Mail className="h-4 w-4 shrink-0" />
+              <span className="font-medium">
+                Email sent to {entry.emailSentCount || 0} recipient
+                {entry.emailSentCount === 1 ? '' : 's'}
+                {entry.emailFailedCount > 0 ? ` (${entry.emailFailedCount} failed)` : ''}
+              </span>
             </div>
           )}
 
@@ -336,6 +421,42 @@ export function CalendarEntryModal({
                   <CalendarX2 className="h-4 w-4" />
                 )}
                 {isCancelling ? 'Cancelling...' : 'Cancel Schedule'}
+              </button>
+            )}
+
+            {canManage && isEmail && !isPublished && onSendEmail && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSendEmailClick}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isPublishing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {isPublishing
+                  ? 'Sending...'
+                  : isFailed
+                    ? 'Retry Email Send'
+                    : 'Send Email Now'}
+              </button>
+            )}
+
+            {canManage && isManualChannel && !isPublished && onMarkPublished && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleMarkPublishedClick}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isPublishing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                {isPublishing ? 'Saving...' : 'Mark as Published'}
               </button>
             )}
 

@@ -449,6 +449,13 @@ export function createBrandDoc({ title, filename = '', contentText }) {
   })
 }
 
+export function uploadBrandDocPdf({ title = '', filename = 'document.pdf', pdfData }) {
+  return requestJson('/ideation/rag/docs/upload-pdf', {
+    method: 'POST',
+    body: JSON.stringify({ title, filename, pdfData }),
+  })
+}
+
 export function deleteBrandDoc(docId) {
   return requestJson(`/ideation/rag/docs/${encodeURIComponent(docId)}`, {
     method: 'DELETE',

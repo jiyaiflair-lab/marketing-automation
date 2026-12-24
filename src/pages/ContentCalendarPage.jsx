@@ -20,9 +20,11 @@ import {
   fetchLinkedInStatus,
   getGoogleCalendarAuthUrl,
   getLinkedInAuthUrl,
+  markContentPublished,
   publishContentToLinkedIn,
   scheduleContentOnBackend,
   selectGoogleCalendar,
+  sendContentEmail,
   syncScheduledPostsToGoogle,
 } from '../services/apiClient'
 import { hydrateStoreFromBackend, upsertContent } from '../services/contentStore'
@@ -550,6 +552,51 @@ export function ContentCalendarPage() {
     }
   }
 
+  const handleSendEmail = async (contentId) => {
+    setRetryingId(contentId)
+    try {
+      const updated = await sendContentEmail(contentId)
+      upsertContent(updated, { syncBackend: false })
+      showToast({
+        title: updated.status === 'Published' ? 'Email campaign sent' : 'Email send failed',
+        description:
+          updated.status === 'Published'
+            ? `Delivered to ${updated.emailSentCount || 0} recipient${updated.emailSentCount === 1 ? '' : 's'}.`
+            : updated.publishError || 'Unable to send email via Gmail.',
+        type: updated.status === 'Published' ? 'success' : 'error',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Email send failed',
+        description: error?.message || 'Unable to send email campaign.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
+  const handleMarkPublished = async (contentId, { postUrl = '' } = {}) => {
+    setRetryingId(contentId)
+    try {
+      const updated = await markContentPublished(contentId, { postUrl })
+      upsertContent(updated, { syncBackend: false })
+      showToast({
+        title: 'Marked as Published',
+        description: `"${updated.title}" marked as published on ${updated.platform}.`,
+        type: 'success',
+      })
+    } catch (error) {
+      showToast({
+        title: 'Could not mark as published',
+        description: error?.message || 'Unable to update post status.',
+        type: 'error',
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
   const handleCancelSchedule = async (contentId) => {
     try {
       const updated = await cancelScheduleOnBackend(contentId, actorName)
@@ -657,6 +704,8 @@ export function ContentCalendarPage() {
         onReschedule={handleReschedule}
         onCancelSchedule={handleCancelSchedule}
         onPublishLinkedIn={handlePublishLinkedIn}
+        onSendEmail={handleSendEmail}
+        onMarkPublished={handleMarkPublished}
         onConnectLinkedIn={handleConnectLinkedIn}
       />
 

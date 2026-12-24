@@ -43,16 +43,23 @@ export function ContentLibraryPage() {
   const { settings } = useSettingsStore()
 
   const urlSearch = searchParams.get('search') || ''
+  const urlStatus = searchParams.get('status') || ''
   const urlContentId = searchParams.get('contentId') || ''
   const [searchQuery, setSearchQuery] = useState(urlSearch)
   const [platformFilter, setPlatformFilter] = useState('All')
-  const [statusFilter, setStatusFilter] = useState('All')
+  const [statusFilter, setStatusFilter] = useState(urlStatus || 'All')
 
   useEffect(() => {
     if (urlSearch) {
       setSearchQuery(urlSearch)
     }
   }, [urlSearch])
+
+  useEffect(() => {
+    if (urlStatus) {
+      setStatusFilter(urlStatus)
+    }
+  }, [urlStatus])
 
   useEffect(() => {
     if (!urlContentId || contents.length === 0) return

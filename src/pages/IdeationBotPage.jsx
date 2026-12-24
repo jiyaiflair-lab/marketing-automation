@@ -37,6 +37,7 @@ import {
   fetchUserMemories,
   reindexBrandRag,
   sendIdeationMessage,
+  uploadBrandDocPdf,
 } from '../services/apiClient'
 import { saveCampaign, setActiveCampaignId } from '../services/contentStore'
 
@@ -73,7 +74,7 @@ export function IdeationBotPage() {
   const [brandDocs, setBrandDocs] = useState([])
   const [syncingRag, setSyncingRag] = useState(false)
   const [docModalOpen, setDocModalOpen] = useState(false)
-  const [docForm, setDocForm] = useState({ title: '', filename: '', contentText: '' })
+  const [docForm, setDocForm] = useState({ title: '', filename: '', contentText: '', pdfData: '' })
   const [savingDoc, setSavingDoc] = useState(false)
 
   const [memories, setMemories] = useState([])
@@ -278,6 +279,30 @@ export function IdeationBotPage() {
   const handleDocFileChange = (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+    if (isPdf) {
+      if (file.size > 10 * 1024 * 1024) {
+        showToast({
+          title: 'PDF too large',
+          description: 'Please upload a PDF 10 MB or smaller.',
+          type: 'error',
+        })
+        e.target.value = ''
+        return
+      }
+      const reader = new FileReader()
+      reader.onload = () => {
+        setDocForm((prev) => ({
+          ...prev,
+          filename: file.name,
+          title: prev.title || file.name.replace(/\.[^.]+$/, ''),
+          contentText: '',
+          pdfData: String(reader.result || ''),
+        }))
+      }
+      reader.readAsDataURL(file)
+      return
+    }
     const reader = new FileReader()
     reader.onload = () => {
       const text = String(reader.result || '')
@@ -286,6 +311,7 @@ export function IdeationBotPage() {
         filename: file.name,
         title: prev.title || file.name.replace(/\.[^.]+$/, ''),
         contentText: text,
+        pdfData: '',
       }))
     }
     reader.readAsText(file)
@@ -293,16 +319,23 @@ export function IdeationBotPage() {
 
   const handleSaveBrandDoc = async (e) => {
     e.preventDefault()
-    if (!docForm.title.trim() || docForm.contentText.trim().length < 10) return
+    const hasPdf = Boolean(docForm.pdfData)
+    if (!docForm.title.trim() || (!hasPdf && docForm.contentText.trim().length < 10)) return
     setSavingDoc(true)
     try {
-      const created = await createBrandDoc({
-        title: docForm.title.trim(),
-        filename: docForm.filename,
-        contentText: docForm.contentText.trim(),
-      })
+      const created = hasPdf
+        ? await uploadBrandDocPdf({
+            title: docForm.title.trim(),
+            filename: docForm.filename,
+            pdfData: docForm.pdfData,
+          })
+        : await createBrandDoc({
+            title: docForm.title.trim(),
+            filename: docForm.filename,
+            contentText: docForm.contentText.trim(),
+          })
       setBrandDocs((prev) => [created, ...prev])
-      setDocForm({ title: '', filename: '', contentText: '' })
+      setDocForm({ title: '', filename: '', contentText: '', pdfData: '' })
       setDocModalOpen(false)
       showToast({
         title: 'Brand doc indexed',
@@ -950,16 +983,31 @@ export function IdeationBotPage() {
               </button>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Upload a <code className="font-mono">.txt</code>, <code className="font-mono">.md</code>,
-              or <code className="font-mono">.csv</code> file — or paste brand guidelines, product
-              details, tone rules, or FAQs. Saved in PostgreSQL and indexed in Pinecone.
+              Upload a <code className="font-mono">.pdf</code>, <code className="font-mono">.txt</code>,{' '}
+              <code className="font-mono">.md</code>, or <code className="font-mono">.csv</code> file
+              (PDF max 10 MB) — or paste brand guidelines, product details, tone rules, or FAQs.
+              Saved in PostgreSQL and indexed in Pinecone.
             </p>
             <input
               type="file"
-              accept=".txt,.md,.csv,text/plain,text/markdown"
+              accept=".pdf,.txt,.md,.csv,application/pdf,text/plain,text/markdown"
               onChange={handleDocFileChange}
               className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100 dark:text-slate-300"
             />
+            {docForm.pdfData && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+                <span className="truncate font-medium">
+                  PDF selected: {docForm.filename} (text extracted on upload)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDocForm((p) => ({ ...p, pdfData: '', filename: '' }))}
+                  className="shrink-0 text-[11px] font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Title *
@@ -973,20 +1021,22 @@ export function IdeationBotPage() {
                 className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Content *
-              </label>
-              <textarea
-                rows={7}
-                required
-                minLength={10}
-                value={docForm.contentText}
-                onChange={(e) => setDocForm((p) => ({ ...p, contentText: e.target.value }))}
-                placeholder="Paste your brand overview, target personas, product differentiators, prohibited claims, tone examples..."
-                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              />
-            </div>
+            {!docForm.pdfData && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Content *
+                </label>
+                <textarea
+                  rows={7}
+                  required
+                  minLength={10}
+                  value={docForm.contentText}
+                  onChange={(e) => setDocForm((p) => ({ ...p, contentText: e.target.value }))}
+                  placeholder="Paste your brand overview, target personas, product differentiators, prohibited claims, tone examples..."
+                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -997,7 +1047,11 @@ export function IdeationBotPage() {
               </button>
               <button
                 type="submit"
-                disabled={savingDoc || !docForm.title.trim() || docForm.contentText.trim().length < 10}
+                disabled={
+                  savingDoc ||
+                  !docForm.title.trim() ||
+                  (!docForm.pdfData && docForm.contentText.trim().length < 10)
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
               >
                 {savingDoc && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
