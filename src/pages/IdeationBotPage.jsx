@@ -203,8 +203,20 @@ export function IdeationBotPage() {
     const text = (textOverride ?? input).trim()
     if (!text || sending) return
 
+    const tempUserId = `temp-${Date.now()}`
+    const optimisticUserMessage = {
+      message_id: tempUserId,
+      session_id: activeSessionId || 'pending',
+      role: 'user',
+      content: text,
+      ideas: [],
+      sources: [],
+    }
+
     setSending(true)
     if (!textOverride) setInput('')
+    setMessages((prev) => [...prev, optimisticUserMessage])
+
     try {
       let targetSessionId = activeSessionId
       if (!targetSessionId) {
@@ -225,8 +237,12 @@ export function IdeationBotPage() {
         const others = prev.filter((s) => s.session_id !== response.session.session_id)
         return [response.session, ...others]
       })
-      setMessages((prev) => [...prev, response.userMessage, response.assistantMessage])
+      setMessages((prev) => [
+        ...prev.map((m) => (m.message_id === tempUserId ? response.userMessage : m)),
+        response.assistantMessage,
+      ])
     } catch (error) {
+      setMessages((prev) => prev.filter((m) => m.message_id !== tempUserId))
       if (!textOverride) setInput(text)
       showToast({
         title: 'Ideation request failed',

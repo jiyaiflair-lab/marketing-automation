@@ -82,7 +82,6 @@ GMAIL_SEND_DELAY_SECONDS = max(
 # Content Ideation Bot — Live Trend & Search APIs (all optional; Gemini Search Grounding + Google Trends RSS work with zero new keys)
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 SERPER_API_KEY = os.getenv("SERPER_API_KEY", "").strip()
-GNEWS_API_KEY = os.getenv("GNEWS_API_KEY", "").strip()
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
 IDEATION_MAX_SOURCES = max(3, min(20, int(os.getenv("IDEATION_MAX_SOURCES", "8"))))
 IDEATION_TREND_TIMEOUT_SECONDS = max(

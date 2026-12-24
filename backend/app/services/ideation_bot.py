@@ -442,6 +442,26 @@ def _call_gemini_grounded(user_prompt: str) -> tuple[str, list[dict]]:
     return text, grounding_sources
 
 
+_ELABORATE_SYSTEM_PROMPT = """You are a sharp, practical marketing strategist inside MarketFlow AI.
+Respond in clean, natural markdown (short headings/bold labels, bullets, concise copy).
+Do NOT return JSON, code fences around your answer, or preamble.
+Give the full, ready-to-use breakdown right now — sharper hook options, full structure (slide-by-slide / beat-by-beat / sections), visual direction, caption or copy angle, and a clear CTA.
+Match the user's brand context and saved preferences silently."""
+
+_APP_QUESTION_SYSTEM_PROMPT = """You are MarketFlow AI's helpful assistant.
+Answer the user's question about how to use the Ideation Bot clearly and concisely in plain markdown.
+Do NOT return JSON and do NOT pitch content ideas unless asked.
+
+<app_workflow>
+- Top context bar: Product/Niche, Target Audience, Objective, Channels (LinkedIn, Instagram, Email, Internal Announcement), and Trends Region. Applies to every message in the active chat. Click "Clear" in the context bar to wipe it quickly.
+- New Ideation Chat (left sidebar): starts a brand-new chat with a clean context bar and isolated history/summary while preserving all old chats under Recent Chats.
+- Use brand memory toggle: retrieves saved campaigns, approved/published posts, and uploaded Brand Docs (including PDFs) from Pinecone. Keep ON for a new campaign under the SAME brand; turn OFF for a completely different product/brand.
+- Pull live trends toggle: fetches fresh web/news/YouTube/Trends RSS signals for the current topic.
+- Saved Preferences (left sidebar): durable rules (e.g. tone, "no emojis") that apply across ALL chats. Delete any rule there if it no longer applies.
+- Use in Campaign link under an idea: creates a pre-filled Campaign Brief and opens Create Content automatically.
+</app_workflow>"""
+
+
 def run_ideation_turn(
     *,
     user_message: str,
@@ -478,19 +498,17 @@ def run_ideation_turn(
 
     if intent == "app_question":
         prompt = (
-            "Context: The user is asking a question about how to use MarketFlow AI's Ideation Bot "
-            "(switching campaigns, updating details, toggles, memory, or creating a campaign).\n"
-            f"User question:\n{user_message.strip()}\n\n"
-            "Instructions: Answer ONLY their question accurately and concisely using <app_workflow>. "
-            "Do NOT generate content ideas — return \"ideas\": []."
+            "User question about MarketFlow AI's Ideation Bot:\n"
+            f"{user_message.strip()}\n\n"
+            "Answer accurately and concisely in plain markdown."
         )
         if not has_configured_ai_provider():
             return {
                 "content": (
                     "For a completely different campaign, click **New Ideation Chat** in the left sidebar "
-                    "(it starts with a clean context bar and isolated history), then fill in the new Product/Niche, "
-                    "Audience, Objective, and Channels. If it's a different brand/product, also uncheck **Use brand memory**. "
-                    "Your **Saved Preferences** apply across all chats, so remove any old rules there if needed."
+                    "(it starts with a clean context bar and isolated history while keeping old chats saved), "
+                    "then fill in the new Product/Niche, Audience, Objective, and Channels. If it's a different brand/product, "
+                    "also uncheck **Use brand memory**. Your **Saved Preferences** apply across all chats, so remove any old rules there if needed."
                 ),
                 "ideas": [],
                 "sources": [],
@@ -498,12 +516,10 @@ def run_ideation_turn(
             }
         raw_text, prov, mdl = generate_with_routing(
             prompt,
-            system_prompt=IDEATION_SYSTEM_PROMPT,
+            system_prompt=_APP_QUESTION_SYSTEM_PROMPT,
         )
-        parsed = _extract_json_object(raw_text)
-        reply = str(parsed.get("reply") or "").strip() or raw_text.strip()
         return {
-            "content": reply,
+            "content": raw_text.strip(),
             "ideas": [],
             "sources": [],
             "provider": f"{prov} ({mdl})",
@@ -512,6 +528,57 @@ def run_ideation_turn(
     ref_idx, ref_idea = _find_referenced_idea(user_message, history)
     if ref_idea is not None:
         intent = "followup"
+
+    # Dedicated plain-markdown path for single-idea elaborations so nothing gets dropped by JSON parsing
+    if ref_idea is not None:
+        if not has_configured_ai_provider():
+            return {
+                "content": (
+                    f"**Idea #{ref_idx}: {ref_idea.get('title', '')}**\n\n"
+                    "No AI provider key is configured to elaborate this idea right now."
+                ),
+                "ideas": [],
+                "sources": [],
+                "provider": "unconfigured",
+            }
+        pref_block = (
+            "User preferences (follow silently):\n" + "\n".join(f"- {f}" for f in (user_memories or [])[:25]) + "\n\n"
+            if user_memories
+            else ""
+        )
+        ctx_block = (
+            f"Product / Niche: {context.get('niche') or 'Not specified'}\n"
+            f"Audience: {context.get('audience') or 'Not specified'}\n"
+            f"Objective: {context.get('objective') or 'Not specified'}\n\n"
+        )
+        idea_block = (
+            f"Idea #{ref_idx} to elaborate:\n"
+            f"- Title: {ref_idea.get('title', '')}\n"
+            f"- Channel: {ref_idea.get('channel', '')}\n"
+            f"- Format: {ref_idea.get('format', '') or 'Best fit for channel'}\n"
+            f"- Hook: {ref_idea.get('hook', '')}\n"
+            f"- Angle: {ref_idea.get('angle', '')}\n"
+            f"- Why now: {ref_idea.get('whyTrending', '')}\n"
+            f"- CTA: {ref_idea.get('cta', '')}\n\n"
+        )
+        hist_summary = f"Earlier summary:\n{session_summary.strip()}\n\n" if session_summary and session_summary.strip() else ""
+        elab_prompt = (
+            f"{pref_block}{ctx_block}{hist_summary}{idea_block}"
+            f"User request: {user_message.strip()}\n\n"
+            "Write the full, detailed breakdown directly in clean markdown (hook options, complete structure/script/slides, visual direction, copy/caption angle, and CTA)."
+        )
+        raw_text, prov, mdl = generate_with_routing(
+            elab_prompt,
+            system_prompt=_ELABORATE_SYSTEM_PROMPT,
+        )
+        # Safety strip in case a model still wraps in JSON
+        cleaned = _extract_json_object(raw_text)["reply"].strip() if raw_text.lstrip().startswith("{") else raw_text.strip()
+        return {
+            "content": cleaned,
+            "ideas": [],
+            "sources": [],
+            "provider": f"{prov} ({mdl})",
+        }
 
     should_fetch_trends = bool(fetch_trends and intent == "ideate")
     search_query = _build_search_query(user_message, context)

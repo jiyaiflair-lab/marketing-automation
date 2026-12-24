@@ -9,7 +9,7 @@ AI-powered marketing content studio with campaign briefs, multi-provider copy ge
 - **AI Copy Routing:** NVIDIA → Gemini → Mistral → OpenAI
 - **Images:** Cloudflare Workers AI (`flux-1-schnell`) + custom uploads (PNG/JPEG/WebP/GIF, up to 8 MB)
 - **Channels:** LinkedIn (OAuth auto-publish), Gmail (OAuth bulk email + CSV contacts + unsubscribe), Instagram & Internal Announcement (`Ready to Publish` Slack reminder + manual publish tracking)
-- **Ideation Bot & Memory:** Gemini Live Search grounding, Google Trends RSS, Tavily, Serper, YouTube Data API v3, GNews, Pinecone Vector RAG (`multilingual-e5-large`), rolling chat summaries, cross-chat recall, and persistent user preferences
+- **Ideation Bot & Memory:** Gemini Live Search grounding, Google Trends RSS, Tavily, Serper, YouTube Data API v3, Pinecone Vector RAG (`multilingual-e5-large`), rolling chat summaries, cross-chat recall, and persistent user preferences
 - **Notifications:** Real-time in-app bell notifications (PostgreSQL) + optional Slack delivery via n8n webhook
 
 ---
@@ -63,7 +63,7 @@ VITE_API_BASE_URL=/api
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_REDIRECT_URI` | For LinkedIn | LinkedIn OAuth credentials |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_IMAGE_MODEL` | Optional | AI image generation via Cloudflare Workers AI (custom uploads work without it) |
 | `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET` | Optional | Slack notifications via n8n webhook (`X-MarketFlow-Secret` header) |
-| `TAVILY_API_KEY`, `SERPER_API_KEY`, `YOUTUBE_API_KEY`, `GNEWS_API_KEY` | Optional | Live trend/news sources for the Ideation Bot (Google Trends RSS works with no key) |
+| `TAVILY_API_KEY`, `SERPER_API_KEY`, `YOUTUBE_API_KEY` | Optional | Live trend/news sources for the Ideation Bot (Google Trends RSS works with no key) |
 | `PINECONE_API_KEY`, `PINECONE_INDEX_NAME` | Optional | Brand RAG & cross-chat memory (only `PINECONE_API_KEY` is required; serverless index auto-creates) |
 
 ### 3. Run the Backend

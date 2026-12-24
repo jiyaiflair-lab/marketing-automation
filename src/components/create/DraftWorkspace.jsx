@@ -37,8 +37,7 @@ export function DraftWorkspace({
     'Publishing',
     'Published',
   ])
-  const activeDrafts = drafts.filter((draft) => !lockedStatuses.has(draft.status))
-  const historyPosts = drafts.filter((draft) => lockedStatuses.has(draft.status))
+  const allLocked = drafts.length > 0 && drafts.every((draft) => lockedStatuses.has(draft.status))
 
   const renderCard = (draft) => (
     <DraftCard
@@ -158,40 +157,22 @@ export function DraftWorkspace({
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
-          {activeDrafts.length > 0 ? (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-              {activeDrafts.map(renderCard)}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300/90 bg-white/70 px-6 py-6 text-center dark:border-slate-800 dark:bg-slate-900/50">
+        <div className="space-y-4">
+          {allLocked && (
+            <div className="rounded-2xl border border-dashed border-slate-300/90 bg-white/70 px-5 py-3.5 text-center dark:border-slate-800 dark:bg-slate-900/50">
               <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                All existing posts in this campaign are already submitted, scheduled, or published below.
-                Click <span className="font-semibold text-indigo-600 dark:text-indigo-400">Generate Content</span> above to create follow-up posts.
+                All existing posts in this campaign are already submitted, approved, scheduled, or
+                published. Click{' '}
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                  Generate Content
+                </span>{' '}
+                above to create follow-up posts.
               </p>
             </div>
           )}
-
-          {historyPosts.length > 0 && (
-            <div className="space-y-3 border-t border-slate-200/80 pt-5 dark:border-slate-800">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                    Submitted, Scheduled &amp; Published Posts
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Preserved campaign posts — follow-up generations will not overwrite these.
-                  </p>
-                </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  {historyPosts.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                {historyPosts.map(renderCard)}
-              </div>
-            </div>
-          )}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {drafts.map(renderCard)}
+          </div>
         </div>
       )}
     </section>

@@ -227,6 +227,9 @@ def delete_by_source(source_type: str, source_id: str) -> None:
                 },
             },
         )
+        if resp.status_code == 404:
+            # Namespace doesn't exist yet on a fresh index — nothing to delete
+            return
         if resp.status_code >= 400:
             raise PineconeError(
                 f"Pinecone delete failed ({resp.status_code}): {resp.text[:300]}"

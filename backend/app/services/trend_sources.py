@@ -49,13 +49,6 @@ def get_sources_status() -> list[dict]:
             "envKey": "YOUTUBE_API_KEY",
         },
         {
-            "id": "gnews",
-            "label": "GNews Headlines",
-            "configured": bool(config.GNEWS_API_KEY),
-            "requiresKey": True,
-            "envKey": "GNEWS_API_KEY",
-        },
-        {
             "id": "pinecone_rag",
             "label": "Pinecone Brand RAG",
             "configured": bool(config.PINECONE_API_KEY),
@@ -236,42 +229,6 @@ def fetch_youtube_trends(query: str, days: int = 14, limit: int = 4) -> list[dic
     return results
 
 
-def fetch_gnews(query: str, geo: str = "US", limit: int = 4) -> list[dict]:
-    if not config.GNEWS_API_KEY or not query.strip():
-        return []
-    with httpx.Client(timeout=config.IDEATION_TREND_TIMEOUT_SECONDS) as client:
-        resp = client.get(
-            "https://gnews.io/api/v4/search",
-            params={
-                "q": query.strip(),
-                "lang": "en",
-                "country": _normalize_geo(geo).lower(),
-                "max": limit,
-                "apikey": config.GNEWS_API_KEY,
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-    results: list[dict] = []
-    for row in data.get("articles") or []:
-        url = (row.get("url") or "").strip()
-        title = (row.get("title") or "").strip()
-        if not url or not title:
-            continue
-        src = (row.get("source") or {}).get("name") or "GNews"
-        results.append(
-            {
-                "title": title,
-                "url": url,
-                "source": src,
-                "snippet": (row.get("description") or "").strip()[:240],
-                "publishedAt": row.get("publishedAt"),
-            }
-        )
-    return results
-
-
 def gather_trends(query: str, *, geo: str = "US", max_items: int | None = None) -> list[dict]:
     """Fetches trend signals in parallel across all active sources with graceful per-source fallback."""
     cap = max_items or config.IDEATION_MAX_SOURCES
@@ -284,8 +241,6 @@ def gather_trends(query: str, *, geo: str = "US", max_items: int | None = None) 
         tasks.append(("serper", lambda: fetch_serper_news(query, geo=geo, limit=5)))
     if config.YOUTUBE_API_KEY:
         tasks.append(("youtube", lambda: fetch_youtube_trends(query, days=14, limit=4)))
-    if config.GNEWS_API_KEY:
-        tasks.append(("gnews", lambda: fetch_gnews(query, geo=geo, limit=4)))
 
     collected: list[dict] = []
     with ThreadPoolExecutor(max_workers=len(tasks)) as pool:

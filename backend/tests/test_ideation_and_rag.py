@@ -139,7 +139,8 @@ def test_elaborate_two_skips_trends_and_forces_empty_ideas(monkeypatch):
         use_brand_rag=True,
     )
     assert res["ideas"] == []
-    assert 'Idea #2: "Second"' in captured["prompt"]
+    assert "Idea #2 to elaborate:" in captured["prompt"]
+    assert "Title: Second" in captured["prompt"]
 
 
 def test_google_trends_rss_returns_empty_on_no_match(monkeypatch):
