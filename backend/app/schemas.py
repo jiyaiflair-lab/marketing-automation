@@ -439,9 +439,9 @@ class GmailAuthUrlResponse(BaseModel):
 
 class GmailTestSendRequest(BaseModel):
     toEmail: str = Field(..., min_length=3, max_length=255)
-    subject: str = Field(default="MarketFlow AI — Gmail test", min_length=1, max_length=300)
+    subject: str = Field(default="ContentHub — Gmail test", min_length=1, max_length=300)
     body: str = Field(
-        default="Hello {{name}},\n\nThis is a test email sent from MarketFlow AI via Gmail.",
+        default="Hello {{name}},\n\nThis is a test email sent from ContentHub via Gmail.",
         min_length=1,
     )
 

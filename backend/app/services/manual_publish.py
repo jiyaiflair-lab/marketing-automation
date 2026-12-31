@@ -58,7 +58,7 @@ def process_due_manual_posts(session_factory) -> dict:
                     *(item.activity_history or []),
                     {
                         "id": f"act-{uuid.uuid4().hex[:8]}",
-                        "actor": "MarketFlow Scheduler",
+                        "actor": "ContentHub Scheduler",
                         "action": "Ready to publish manually",
                         "note": f"Scheduled time reached for {item.platform} — awaiting manual post.",
                         "createdAt": _display_datetime(),
@@ -82,7 +82,7 @@ def process_due_manual_posts(session_factory) -> dict:
 
                 summary = (
                     f"It's time to post \"{item.title}\" on {item.platform}.\n"
-                    f"Open MarketFlow AI to copy the post, download the image, and mark it as Published."
+                    f"Open ContentHub to copy the post, download the image, and mark it as Published."
                     + (f"\n\n{snippet}" if snippet else "")
                     + image_hint
                 )
@@ -93,7 +93,7 @@ def process_due_manual_posts(session_factory) -> dict:
                     headline=f"Ready to publish on {item.platform}: {item.title}",
                     summary=summary,
                     item=item,
-                    actor="MarketFlow Scheduler",
+                    actor="ContentHub Scheduler",
                 )
                 reminded_count += 1
                 processed_ids.append(item.content_id)

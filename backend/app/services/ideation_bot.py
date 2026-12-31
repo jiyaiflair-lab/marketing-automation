@@ -12,7 +12,7 @@ from .trend_sources import gather_trends
 
 logger = logging.getLogger(__name__)
 
-IDEATION_SYSTEM_PROMPT = """You are a sharp, natural, conversational marketing strategist inside MarketFlow AI.
+IDEATION_SYSTEM_PROMPT = """You are a sharp, natural, conversational marketing strategist inside ContentHub.
 Talk like a helpful human teammate — like ChatGPT or Claude — never robotic, never overly verbose, and never forced.
 
 Return ONLY valid JSON with this exact shape (no markdown fences, no commentary outside JSON):
@@ -44,7 +44,7 @@ Critical behavior rules:
 - Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes inside strings.
 
 <app_workflow>
-How MarketFlow AI's Ideation Bot works (use these exact facts if the user asks how to use the bot or switch campaigns):
+How ContentHub's Ideation Bot works (use these exact facts if the user asks how to use the bot or switch campaigns):
 - Top context bar: Product/Niche, Target Audience, Objective, Channels (LinkedIn, Instagram, Email, Internal Announcement), and Trends Region. It applies to every message in the active chat. Click "Clear" in the context bar to wipe it quickly.
 - New Ideation Chat (left sidebar): starts a brand-new chat with a clean context bar and isolated chat history/summary — recommended when switching to a completely different campaign or topic.
 - Use brand memory toggle: retrieves your saved campaigns, approved/published posts, and uploaded Brand Docs from Pinecone. Keep ON for a new campaign under the SAME brand; turn OFF when brainstorming for a completely different product/brand so old context doesn't bleed in.
@@ -442,13 +442,13 @@ def _call_gemini_grounded(user_prompt: str) -> tuple[str, list[dict]]:
     return text, grounding_sources
 
 
-_ELABORATE_SYSTEM_PROMPT = """You are a sharp, practical marketing strategist inside MarketFlow AI.
+_ELABORATE_SYSTEM_PROMPT = """You are a sharp, practical marketing strategist inside ContentHub.
 Respond in clean, natural markdown (short headings/bold labels, bullets, concise copy).
 Do NOT return JSON, code fences around your answer, or preamble.
 Give the full, ready-to-use breakdown right now — sharper hook options, full structure (slide-by-slide / beat-by-beat / sections), visual direction, caption or copy angle, and a clear CTA.
 Match the user's brand context and saved preferences silently."""
 
-_APP_QUESTION_SYSTEM_PROMPT = """You are MarketFlow AI's helpful assistant.
+_APP_QUESTION_SYSTEM_PROMPT = """You are ContentHub's helpful assistant.
 Answer the user's question about how to use the Ideation Bot clearly and concisely in plain markdown.
 Do NOT return JSON and do NOT pitch content ideas unless asked.
 
@@ -498,7 +498,7 @@ def run_ideation_turn(
 
     if intent == "app_question":
         prompt = (
-            "User question about MarketFlow AI's Ideation Bot:\n"
+            "User question about ContentHub's Ideation Bot:\n"
             f"{user_message.strip()}\n\n"
             "Answer accurately and concisely in plain markdown."
         )

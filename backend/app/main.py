@@ -96,7 +96,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="MarketFlow AI API",
+    title="ContentHub API",
     version="1.5.0",
     lifespan=lifespan,
 )

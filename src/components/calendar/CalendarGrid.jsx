@@ -72,7 +72,7 @@ function GoogleEventChip({ event, compact, onSelect }) {
 }
 
 /**
- * Renders Month or Week calendar grid showing MarketFlow scheduled posts and live Google Calendar events.
+ * Renders Month or Week calendar grid showing ContentHub scheduled posts and live Google Calendar events.
  */
 export function CalendarGrid({
   anchorDate,

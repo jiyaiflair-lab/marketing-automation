@@ -324,7 +324,7 @@ def _build_google_event_body(item: ContentItem, scheduled_at: str, time_zone: st
         "description": (
             f"Campaign: {item.campaign_name}\n"
             f"Platform: {item.platform}\n"
-            f"Status: Scheduled in MarketFlow AI\n\n"
+            f"Status: Scheduled in ContentHub\n\n"
             f"{item.text}"
         ),
         "start": {
@@ -447,7 +447,7 @@ def sync_all_scheduled_posts_to_google(
     db: Session, time_zone: str | None = None
 ) -> int:
     """
-    Pushes any Scheduled MarketFlow content items that are not yet linked to the active
+    Pushes any Scheduled ContentHub content items that are not yet linked to the active
     Google Calendar (e.g., posts scheduled before connecting or before switching calendars).
     """
     conn = get_connection(db)

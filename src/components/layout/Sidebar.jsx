@@ -54,9 +54,9 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
             </div>
             <div className={collapsed ? 'lg:hidden' : 'block'}>
               <span className="block truncate text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
-                MarketFlow{' '}
+                Content
                 <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent dark:from-indigo-400 dark:to-violet-400">
-                  AI
+                  Hub
                 </span>
               </span>
               <span className="block text-[11px] font-medium text-slate-400 dark:text-slate-500">

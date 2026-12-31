@@ -309,7 +309,7 @@ def extract_subject_and_body(item: ContentItem, override_subject: str | None = N
             subject = match.group(1).strip()
             raw_body = raw_body[match.end():].lstrip()
         else:
-            subject = (item.title or item.campaign_name or "Update from MarketFlow AI").strip()
+            subject = (item.title or item.campaign_name or "Update from ContentHub").strip()
 
     return subject, raw_body
 
@@ -411,8 +411,8 @@ def send_test_email(
     if not sender_email:
         raise EmailCampaignError("Connected Gmail account does not have an email address.")
 
-    rendered_subject = render_personalization(subject, name="there", company="MarketFlow AI")
-    rendered_body = render_personalization(body, name="there", company="MarketFlow AI")
+    rendered_subject = render_personalization(subject, name="there", company="ContentHub")
+    rendered_body = render_personalization(body, name="there", company="ContentHub")
     raw_b64 = build_raw_mime_message(
         sender_email=sender_email,
         sender_name=conn.sender_name or config.GMAIL_SENDER_NAME or "",
@@ -681,7 +681,7 @@ def send_due_email_campaigns(session_factory) -> dict:
                     continue
                 processed_ids.append(content_id)
                 try:
-                    updated = send_email_campaign(db, item, actor="MarketFlow Scheduler")
+                    updated = send_email_campaign(db, item, actor="ContentHub Scheduler")
                     if updated.status == "Published":
                         published_count += 1
                     else:
@@ -698,7 +698,7 @@ def send_due_email_campaigns(session_factory) -> dict:
                         headline=f"Scheduled email failed: {item.title}",
                         summary=f"Scheduled Gmail send for \"{item.title}\" failed.",
                         item=item,
-                        actor="MarketFlow Scheduler",
+                        actor="ContentHub Scheduler",
                         error=str(exc),
                     )
 

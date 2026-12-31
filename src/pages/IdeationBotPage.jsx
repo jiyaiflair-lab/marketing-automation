@@ -961,7 +961,7 @@ export function IdeationBotPage() {
                   handleSend()
                 }
               }}
-              placeholder="Message MarketFlow..."
+              placeholder="Message ContentHub..."
               className="max-h-36 min-h-[38px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
             />
             <button

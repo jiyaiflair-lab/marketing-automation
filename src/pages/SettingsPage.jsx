@@ -261,7 +261,7 @@ export function SettingsPage() {
       setGcalCalendars([])
       showToast({
         title: 'Google Calendar disconnected',
-        description: 'Scheduled posts remain saved in MarketFlow AI.',
+        description: 'Scheduled posts remain saved in ContentHub.',
         type: 'info',
       })
     } catch (error) {
@@ -342,7 +342,7 @@ export function SettingsPage() {
       await sendGmailTestEmail({ toEmail })
       showToast({
         title: 'Test email sent',
-        description: `Check ${toEmail} for your test message from MarketFlow AI.`,
+        description: `Check ${toEmail} for your test message from ContentHub.`,
         type: 'success',
       })
     } catch (error) {

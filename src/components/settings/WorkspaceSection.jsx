@@ -42,7 +42,7 @@ export function WorkspaceSection({ workspace, errors, onChange }) {
             type="text"
             value={workspace.name}
             onChange={(e) => onChange('name', e.target.value)}
-            placeholder="e.g., MarketFlow Studio"
+            placeholder="e.g., ContentHub Studio"
             className={getInputClass(Boolean(errors.workspaceName))}
           />
           {errors.workspaceName && (

@@ -462,7 +462,7 @@ def publish_content_item_to_linkedin(
     db: Session,
     content_id: str,
     *,
-    actor: str = "MarketFlow Auto-Publisher",
+    actor: str = "ContentHub Auto-Publisher",
     require_due: bool = False,
 ) -> ContentItem:
     """
@@ -611,7 +611,7 @@ def publish_due_linkedin_posts(
                 updated = publish_content_item_to_linkedin(
                     pub_db,
                     cid,
-                    actor="MarketFlow Auto-Publisher",
+                    actor="ContentHub Auto-Publisher",
                     require_due=True,
                 )
                 processed_ids.append(cid)

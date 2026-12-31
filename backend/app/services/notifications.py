@@ -245,7 +245,7 @@ def format_slack_message(
     if linkedin_post_url:
         link_parts.append(f"<{linkedin_post_url}|View Live on LinkedIn>")
     if action_url:
-        link_parts.append(f"<{action_url}|Open in MarketFlow AI>")
+        link_parts.append(f"<{action_url}|Open in ContentHub>")
     if link_parts:
         lines.append("  •  ".join(link_parts))
 
@@ -596,7 +596,7 @@ def notify_linkedin_expiry_if_needed(
             summary=f"{account_label}'s LinkedIn session has expired. Scheduled LinkedIn posts cannot auto-publish until an Approver reconnects.",
             platform="LinkedIn",
             status="Reconnect Required",
-            actor="MarketFlow Monitor",
+            actor="ContentHub Monitor",
         )
 
     days_label = f"{days_until} day" if days_until == 1 else f"{days_until} days"
@@ -607,5 +607,5 @@ def notify_linkedin_expiry_if_needed(
         summary=f"{account_label}'s LinkedIn connection expires in {days_label}. Reconnect soon in Settings to avoid missed scheduled posts.",
         platform="LinkedIn",
         status="Expiring Soon",
-        actor="MarketFlow Monitor",
+        actor="ContentHub Monitor",
     )

@@ -59,7 +59,7 @@ export function LoginPage() {
             <Sparkles className="h-6 w-6" />
           </div>
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            MarketFlow AI
+            ContentHub
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {needsSetup

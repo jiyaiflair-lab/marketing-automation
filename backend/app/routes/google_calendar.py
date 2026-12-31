@@ -177,7 +177,7 @@ def sync_scheduled_posts_endpoint(
     db: Session = Depends(get_db),
     _: User = Depends(require_approver),
 ):
-    """Pushes any unsynced Scheduled MarketFlow posts into the connected Google Calendar."""
+    """Pushes any unsynced Scheduled ContentHub posts into the connected Google Calendar."""
     try:
         count = sync_all_scheduled_posts_to_google(db, time_zone=timeZone)
         return {"syncedCount": count}

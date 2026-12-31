@@ -19,7 +19,7 @@ export function AboutSection() {
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              MarketFlow AI
+              ContentHub
             </h3>
             <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               SaaS marketing content management platform for campaign briefs, drafting, approvals,

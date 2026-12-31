@@ -1,4 +1,4 @@
-# MarketFlow AI
+# ContentHub
 
 AI-powered marketing content studio with campaign briefs, multi-provider copy generation, AI & custom post visuals, approval workflows, scheduling, LinkedIn & Gmail publishing, Slack alerts via n8n, manual-channel publish reminders, and a conversational Content Ideation Bot backed by live trend APIs + Pinecone Brand RAG.
 
@@ -109,7 +109,7 @@ Open `http://localhost:5173`. On first visit, you'll be prompted to create the i
 ### Pinecone Brand RAG
 1. Create a free account at [Pinecone](https://www.pinecone.io/) and copy an API key.
 2. Set `PINECONE_API_KEY` in `backend/.env` and restart the backend.
-3. Open **Ideation Bot** and click **Sync DB** in the left rail — MarketFlow AI auto-creates the `marketflow-brand-rag` serverless index (using Pinecone Inference `multilingual-e5-large`) and indexes your existing campaigns and approved/published posts. Your local PostgreSQL Docker container stays untouched.
+3. Open **Ideation Bot** and click **Sync DB** in the left rail — ContentHub auto-creates the `marketflow-brand-rag` serverless index (using Pinecone Inference `multilingual-e5-large`) and indexes your existing campaigns and approved/published posts. Your local PostgreSQL Docker container stays untouched.
 
 ### Slack via n8n
 1. Create an n8n Webhook trigger (POST) and set `N8N_WEBHOOK_URL` (and optional `N8N_WEBHOOK_SECRET`, sent as header `X-MarketFlow-Secret`).

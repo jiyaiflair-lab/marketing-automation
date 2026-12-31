@@ -380,7 +380,7 @@ export function IntegrationsSection({
                 </p>
               ) : (
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Sync scheduled MarketFlow AI posts directly into Google Calendar.
+                  Sync scheduled ContentHub posts directly into Google Calendar.
                 </p>
               )}
 

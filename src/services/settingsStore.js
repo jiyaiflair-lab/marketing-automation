@@ -50,12 +50,12 @@ export const DEFAULT_SETTINGS = {
   profile: {
     avatar: '',
     name: 'Maya Lin',
-    email: 'maya@marketflow.io',
+    email: 'maya@contenthub.io',
     jobTitle: 'Content Lead',
     department: 'Marketing',
   },
   workspace: {
-    name: 'MarketFlow Studio',
+    name: 'ContentHub Studio',
     description: 'Centralized SaaS marketing content planning, review, and scheduling workspace.',
     language: 'English (US)',
     timeZone: detectedTimeZone,
@@ -69,7 +69,7 @@ export const DEFAULT_SETTINGS = {
     tone: ['Professional'],
     channels: ['LinkedIn'],
     language: 'English (US)',
-    hashtags: '#MarketFlow #B2BMarketing',
+    hashtags: '#ContentHub #B2BMarketing',
     callToAction: 'Explore how your team can streamline campaign workflows today.',
   },
   notifications: {

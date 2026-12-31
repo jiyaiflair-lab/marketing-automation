@@ -158,7 +158,7 @@ export function CampaignBriefForm({
               type="text"
               value={brief.productName}
               onChange={(e) => onFieldChange('productName', e.target.value)}
-              placeholder="e.g., MarketFlow Studio 2.0"
+              placeholder="e.g., ContentHub Studio 2.0"
               className={getInputClass(Boolean(errors.productName))}
             />
             <FieldError message={errors.productName} />

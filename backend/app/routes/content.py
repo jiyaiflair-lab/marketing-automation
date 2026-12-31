@@ -181,7 +181,7 @@ def process_generation_request(
                     *(prev.activity_history or []),
                     {
                         "id": f"act-{uuid.uuid4().hex[:8]}",
-                        "actor": actor_name or "MarketFlow AI",
+                        "actor": actor_name or "ContentHub",
                         "action": "Regenerated campaign draft",
                         "note": provider_note,
                         "createdAt": now_dt_str,
@@ -216,7 +216,7 @@ def process_generation_request(
                     activity_history=[
                         {
                             "id": f"act-{uuid.uuid4().hex[:8]}",
-                            "actor": actor_name or "MarketFlow AI",
+                            "actor": actor_name or "ContentHub",
                             "action": "Generated draft",
                             "note": provider_note,
                             "createdAt": now_dt_str,
@@ -237,11 +237,11 @@ def process_generation_request(
                 "drafts_generated",
                 headline=f"New drafts ready for {campaign.campaign_name}",
                 summary=(
-                    f"{actor_name or 'MarketFlow AI'} generated {len(created_or_updated_items)} "
+                    f"{actor_name or 'ContentHub'} generated {len(created_or_updated_items)} "
                     f"draft(s) for {campaign.campaign_name} ({channel_list})."
                 ),
                 item=created_or_updated_items[0],
-                actor=actor_name or "MarketFlow AI",
+                actor=actor_name or "ContentHub",
             )
     except Exception as exc:  # pragma: no cover - defensive failure handler
         db.rollback()
@@ -564,7 +564,7 @@ def regenerate_single_draft(
         *(item.activity_history or []),
         {
             "id": f"act-{uuid.uuid4().hex[:8]}",
-            "actor": "MarketFlow AI",
+            "actor": "ContentHub",
             "action": "Regenerated single draft",
             "note": f"Variation {next_variation + 1} via {provider_name} ({model_name})",
             "createdAt": _display_datetime(),

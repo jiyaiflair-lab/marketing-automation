@@ -127,7 +127,7 @@ export function ContentDefaultsSection({
             type="text"
             value={defaults.hashtags}
             onChange={(e) => onChange('hashtags', e.target.value)}
-            placeholder="e.g., #MarketFlow #MarketingOps"
+            placeholder="e.g., #ContentHub #MarketingOps"
             className={INPUT_CLASS}
           />
         </div>

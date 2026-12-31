@@ -320,7 +320,7 @@ export function ContentCalendarPage() {
   const googleEventsByDate = useMemo(() => {
     const map = new Map()
     googleEvents.forEach((ev) => {
-      // Avoid duplicating MarketFlow-managed events already rendered as Scheduled chips
+      // Avoid duplicating ContentHub-managed events already rendered as Scheduled chips
       if (ev.managedContentId && scheduledContentIdSet.has(ev.managedContentId)) {
         return
       }
@@ -392,7 +392,7 @@ export function ContentCalendarPage() {
       setGoogleEvents([])
       showToast({
         title: 'Google Calendar disconnected',
-        description: 'Your scheduled MarketFlow posts remain saved in PostgreSQL.',
+        description: 'Your scheduled ContentHub posts remain saved in PostgreSQL.',
         type: 'info',
       })
     } catch (error) {

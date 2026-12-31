@@ -67,7 +67,7 @@ def fetch_google_trends_rss(query: str = "", geo: str = "US", limit: int = 6) ->
     region = _normalize_geo(geo)
     url = f"https://trends.google.com/trending/rss?geo={region}"
     with httpx.Client(timeout=config.IDEATION_TREND_TIMEOUT_SECONDS, follow_redirects=True) as client:
-        resp = client.get(url, headers={"User-Agent": "MarketFlowAI/1.0"})
+        resp = client.get(url, headers={"User-Agent": "ContentHub/1.0"})
         resp.raise_for_status()
 
     root = ET.fromstring(resp.text)

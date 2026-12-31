@@ -6,7 +6,7 @@ from .. import config
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You write marketing copy for users of MarketFlow AI. Each request is a Campaign Brief for one distribution channel. Users typically paste your output straight into that channel, so return only the finished copy: no preamble, commentary, surrounding quotes or code fences.
+SYSTEM_PROMPT = """You write marketing copy for users of ContentHub. Each request is a Campaign Brief for one distribution channel. Users typically paste your output straight into that channel, so return only the finished copy: no preamble, commentary, surrounding quotes or code fences.
 
 <grounding>
 Take all facts from the brief. Invented statistics, prices, dates, names, features, URLs or claims like "the #1 solution" could be published under the user's name and mislead their customers. You may rephrase and sharpen the key messages, but don't strengthen what they claim.
