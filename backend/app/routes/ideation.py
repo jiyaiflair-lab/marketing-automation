@@ -254,18 +254,28 @@ def chat_ideation_session(
     # Background long-term memory updates (non-blocking)
     maybe_extract_and_save_memory_async(SessionLocal, current_user.user_id, payload.message.strip())
     maybe_update_session_summary_async(SessionLocal, session_id)
-    if result.get("ideas") and not session.summary:
-        idea_titles = "; ".join(
-            f"{i.get('title', '')} ({i.get('channel', '')})"
-            for i in result["ideas"][:5]
-            if i.get("title")
-        )
-        safe_upsert_chat_memory_async(
-            user_id=current_user.user_id,
-            session_id=session_id,
-            title=session.title,
-            text=f"Topic: {session.title}\nIdeas discussed: {idea_titles}",
-        )
+    if not session.summary:
+        if result.get("ideas"):
+            idea_titles = "; ".join(
+                f"{i.get('title', '')} ({i.get('channel', '')})"
+                for i in result["ideas"][:5]
+                if i.get("title")
+            )
+            safe_upsert_chat_memory_async(
+                user_id=current_user.user_id,
+                session_id=session_id,
+                title=session.title,
+                text=f"Topic: {session.title}\nIdeas discussed: {idea_titles}",
+            )
+        elif result.get("provider") and len(prior_rows) >= 2:
+            snippet = (result.get("content") or "").strip()[:450]
+            if snippet:
+                safe_upsert_chat_memory_async(
+                    user_id=current_user.user_id,
+                    session_id=session_id,
+                    title=session.title,
+                    text=f"Topic: {session.title}\nLatest discussion: {snippet}",
+                )
 
     total_messages = len(prior_rows) + 2
     return IdeationChatResponse(
@@ -387,9 +397,11 @@ def create_brand_doc(
         db.commit()
         db.refresh(doc)
     except PineconeError as exc:
+        db.delete(doc)
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Saved document in PostgreSQL, but Pinecone indexing failed: {exc}",
+            detail=f"Pinecone indexing failed, document was not saved: {exc}",
         ) from exc
 
     return _brand_doc_to_response(doc)
@@ -495,9 +507,11 @@ def upload_brand_doc_pdf(
         db.commit()
         db.refresh(doc)
     except PineconeError as exc:
+        db.delete(doc)
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Saved PDF in PostgreSQL, but Pinecone indexing failed: {exc}",
+            detail=f"Pinecone indexing failed, PDF was not saved: {exc}",
         ) from exc
 
     return _brand_doc_to_response(doc)

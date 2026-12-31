@@ -80,7 +80,7 @@ export function ContentDefaultsSection({
           <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
             Default Channels
           </span>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Default channels">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="Default channels">
             {CHANNELS.map((channel) => {
               const checked = defaults.channels.includes(channel)
               return (

@@ -10,6 +10,7 @@ import io
 import logging
 import re
 import secrets
+import threading
 import time
 import uuid
 from urllib.parse import urlencode
@@ -24,6 +25,7 @@ from ..models import ContentItem, EmailContact, EmailSend, GmailConnection, OAut
 from .notifications import dispatch_notification
 
 logger = logging.getLogger(__name__)
+_send_lock = threading.Lock()
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -645,40 +647,60 @@ def send_due_email_campaigns(session_factory) -> dict:
     failed_count = 0
     processed_ids: list[str] = []
 
-    with session_factory() as db:
-        due_items = db.execute(
-            select(ContentItem).where(
-                ContentItem.platform == "Email",
-                ContentItem.status == "Scheduled",
-            )
-        ).scalars().all()
-
-        for item in due_items:
-            due_at = _parse_scheduled_utc(item)
-            if not due_at or due_at > now:
-                continue
-            processed_ids.append(item.content_id)
-            try:
-                updated = send_email_campaign(db, item, actor="MarketFlow Scheduler")
-                if updated.status == "Published":
-                    published_count += 1
-                else:
-                    failed_count += 1
-            except Exception as exc:
-                logger.warning("Scheduled email '%s' failed: %s", item.content_id, exc)
-                item.status = "Failed"
-                item.publish_error = str(exc)[:500]
-                db.commit()
-                failed_count += 1
-                dispatch_notification(
-                    db,
-                    "email_send_failed",
-                    headline=f"Scheduled email failed: {item.title}",
-                    summary=f"Scheduled Gmail send for \"{item.title}\" failed.",
-                    item=item,
-                    actor="MarketFlow Scheduler",
-                    error=str(exc),
+    with _send_lock:
+        with session_factory() as db:
+            candidates = db.execute(
+                select(ContentItem).where(
+                    ContentItem.platform == "Email",
+                    ContentItem.status == "Scheduled",
                 )
+            ).scalars().all()
+
+            due_ids: list[str] = []
+            for item in candidates:
+                due_at = _parse_scheduled_utc(item)
+                if not due_at or due_at > now:
+                    continue
+                claimed = (
+                    db.query(ContentItem)
+                    .filter(
+                        ContentItem.content_id == item.content_id,
+                        ContentItem.platform == "Email",
+                        ContentItem.status == "Scheduled",
+                    )
+                    .update({"status": "Publishing"}, synchronize_session=False)
+                )
+                db.commit()
+                if claimed == 1:
+                    due_ids.append(item.content_id)
+
+        for content_id in due_ids:
+            with session_factory() as db:
+                item = db.get(ContentItem, content_id)
+                if not item:
+                    continue
+                processed_ids.append(content_id)
+                try:
+                    updated = send_email_campaign(db, item, actor="MarketFlow Scheduler")
+                    if updated.status == "Published":
+                        published_count += 1
+                    else:
+                        failed_count += 1
+                except Exception as exc:
+                    logger.warning("Scheduled email '%s' failed: %s", content_id, exc)
+                    item.status = "Failed"
+                    item.publish_error = str(exc)[:500]
+                    db.commit()
+                    failed_count += 1
+                    dispatch_notification(
+                        db,
+                        "email_send_failed",
+                        headline=f"Scheduled email failed: {item.title}",
+                        summary=f"Scheduled Gmail send for \"{item.title}\" failed.",
+                        item=item,
+                        actor="MarketFlow Scheduler",
+                        error=str(exc),
+                    )
 
     return {
         "publishedCount": published_count,

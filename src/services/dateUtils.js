@@ -1,9 +1,31 @@
+function getConfiguredDateFormat() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'MMM D, YYYY'
+    const raw = window.localStorage.getItem('marketflow_settings_v1')
+    if (!raw) return 'MMM D, YYYY'
+    const parsed = JSON.parse(raw)
+    return parsed?.workspace?.dateFormat || 'MMM D, YYYY'
+  } catch {
+    return 'MMM D, YYYY'
+  }
+}
+
 /**
- * Formats a Date or ISO/local datetime string into a readable date like "Dec 16, 2026".
+ * Formats a Date or ISO/local datetime string using the configured workspace dateFormat
+ * (default: "Dec 16, 2026").
  */
-export function formatDisplayDate(input = new Date()) {
+export function formatDisplayDate(input = new Date(), formatOverride) {
   const date = input instanceof Date ? input : new Date(input)
   if (Number.isNaN(date.getTime())) return ''
+  const fmt = formatOverride || getConfiguredDateFormat()
+  const year = date.getFullYear()
+  const monthNum = String(date.getMonth() + 1).padStart(2, '0')
+  const dayNum = String(date.getDate()).padStart(2, '0')
+
+  if (fmt === 'YYYY-MM-DD') return `${year}-${monthNum}-${dayNum}`
+  if (fmt === 'MM/DD/YYYY') return `${monthNum}/${dayNum}/${year}`
+  if (fmt === 'DD/MM/YYYY') return `${dayNum}/${monthNum}/${year}`
+
   return date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',

@@ -414,7 +414,9 @@ export function DraftCard({
                 onChange={(e) => setAspectRatio(e.target.value)}
                 className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
-                <option value="">Size: Auto ({draft.platform === 'Instagram' ? 'Square' : 'LinkedIn Wide 1.91:1'})</option>
+                <option value="">
+                  Size: Auto ({draft.platform === 'Instagram' ? 'Square' : 'Landscape 1.91:1'})
+                </option>
                 <option value="landscape">Size: Landscape (1200×628)</option>
                 <option value="square">Size: Square (1024×1024)</option>
                 <option value="portrait">Size: Portrait (4:5)</option>

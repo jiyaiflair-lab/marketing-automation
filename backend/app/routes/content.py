@@ -49,7 +49,11 @@ from ..services.linkedin import (
     publish_content_item_to_linkedin,
 )
 from ..services.notifications import dispatch_notification
-from ..services.pinecone_rag import safe_delete_source_async, safe_index_content_async
+from ..services.pinecone_rag import (
+    safe_delete_source_async,
+    safe_index_campaign_async,
+    safe_index_content_async,
+)
 from ..services.serializers import content_to_response, generation_to_response
 
 router = APIRouter(prefix="/api/content", tags=["content"])
@@ -751,6 +755,7 @@ def revert_content_to_draft_item(
 
     db.commit()
     db.refresh(item)
+    safe_delete_source_async("post", item.content_id)
     return content_to_response(item)
 
 
@@ -1130,6 +1135,9 @@ def move_content_to_campaign(
 
     db.commit()
     db.refresh(item)
+    if clean_new_name:
+        safe_index_campaign_async(target_campaign)
+    safe_index_content_async(item)
     return content_to_response(item)
 
 

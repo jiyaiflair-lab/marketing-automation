@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/audit-log", tags=["audit-log"])
 
 def _classify_action(action: str) -> str:
     lowered = (action or "").lower()
-    if any(word in lowered for word in ("publish", "linkedin")):
+    if any(word in lowered for word in ("publish", "linkedin", "sent email", "email send")):
         return "publishing"
     if any(word in lowered for word in ("approve", "reject", "change", "review", "submitted")):
         return "approval"

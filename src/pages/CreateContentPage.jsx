@@ -35,7 +35,7 @@ import {
   syncGeneratedDraftsToCache,
   upsertContent,
 } from '../services/contentStore'
-import { buildContentTitle, generateChannelDraft } from '../services/draftGenerator'
+import { buildContentTitle } from '../services/draftGenerator'
 import { buildDefaultBrief } from '../services/settingsStore'
 
 const POLL_INTERVAL_MS = 3000
@@ -558,47 +558,14 @@ export function CreateContentPage() {
         description: 'Generated an alternate variation and saved to PostgreSQL.',
         type: 'info',
       })
-      return
-    } catch {
-      // Fallback to local template variation if backend is unreachable
+    } catch (error) {
+      setRegenerateTarget(null)
+      showToast({
+        title: `Could not regenerate ${draft.platform} draft`,
+        description: error.message || 'Please check your connection and try again.',
+        type: 'error',
+      })
     }
-
-    const nextVariation = (draft.variationIndex ?? 0) + 1
-    const sourceBrief = {
-      ...EMPTY_BRIEF,
-      campaignName: brief.campaignName || draft.campaignName || 'Campaign Update',
-      productName: brief.productName || draft.campaignName || 'Product',
-      productDescription:
-        brief.productDescription || 'Delivering streamlined value for modern teams.',
-      targetAudience: brief.targetAudience || 'Marketing teams',
-      objective: brief.objective || 'Brand Awareness',
-      tone: brief.tone || 'Professional',
-      keyMessages: brief.keyMessages || '',
-      additionalInstructions: brief.additionalInstructions || '',
-      channels: brief.channels?.length ? brief.channels : [draft.platform],
-    }
-
-    const newText = generateChannelDraft(sourceBrief, draft.platform, nextVariation)
-    const updated = upsertContent({
-      ...draft,
-      title: draft.title?.trim() || buildContentTitle(sourceBrief, draft.platform),
-      campaignName: sourceBrief.campaignName,
-      text: newText,
-      generatedText: newText,
-      variationIndex: nextVariation,
-      isEdited: false,
-    })
-
-    setDrafts((prev) =>
-      prev.map((item) => (item.content_id === updated.content_id ? updated : item))
-    )
-    setRegenerateTarget(null)
-
-    showToast({
-      title: `${draft.platform} draft regenerated`,
-      description: 'Generated an alternate variation based on your brief.',
-      type: 'info',
-    })
   }
 
   const handleRequestRegenerate = (draft) => {

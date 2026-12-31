@@ -121,8 +121,8 @@ export function IntegrationsSection({
                 </p>
               ) : (
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  When connected, text posts with channel LinkedIn are automatically published at
-                  their scheduled time.
+                  When connected, LinkedIn posts (text or text with an image) are automatically
+                  published at their scheduled time.
                 </p>
               )}
 

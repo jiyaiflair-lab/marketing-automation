@@ -424,10 +424,13 @@ export function deleteIdeationSession(sessionId) {
   })
 }
 
-export function sendIdeationMessage(sessionId, { message, context, fetchTrends = true }) {
+export function sendIdeationMessage(
+  sessionId,
+  { message, context, fetchTrends = true, useBrandRag = true }
+) {
   return requestJson(`/ideation/sessions/${encodeURIComponent(sessionId)}/chat`, {
     method: 'POST',
-    body: JSON.stringify({ message, context, fetchTrends }),
+    body: JSON.stringify({ message, context, fetchTrends, useBrandRag }),
   })
 }
 

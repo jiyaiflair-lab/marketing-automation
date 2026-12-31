@@ -54,6 +54,7 @@ CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4/accounts"
 CHANNEL_DEFAULT_RATIOS = {
     "LinkedIn": "landscape",
     "Instagram": "square",
+    "Email": "landscape",
     "Internal Announcement": "landscape",
 }
 
@@ -226,7 +227,7 @@ def build_image_prompt(
 
 def _detect_mime_type(data: bytes, content_type_header: str = "") -> str:
     ct = (content_type_header or "").split(";")[0].strip().lower()
-    if ct in ("image/png", "image/jpeg", "image/jpg", "image/webp"):
+    if ct in ("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"):
         return "image/jpeg" if ct == "image/jpg" else ct
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -234,6 +235,8 @@ def _detect_mime_type(data: bytes, content_type_header: str = "") -> str:
         return "image/jpeg"
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "image/webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
     return "image/png"
 
 
@@ -385,6 +388,7 @@ def save_generated_image(content_id: str, image_bytes: bytes, mime_type: str) ->
         "image/png": "png",
         "image/jpeg": "jpg",
         "image/webp": "webp",
+        "image/gif": "gif",
     }.get(mime_type, "png")
 
     media_dir = Path(config.MEDIA_DIR)
@@ -426,6 +430,12 @@ def process_uploaded_image(image_data: str) -> tuple[bytes, str]:
                 raise ImageGenerationError(
                     "Unsupported image format. Upload a PNG, JPEG, WebP, or GIF image."
                 )
+            if img_format == "GIF":
+                if max(img.size) > MAX_UPLOAD_IMAGE_DIMENSION:
+                    raise ImageGenerationError(
+                        f"GIF dimensions must be {MAX_UPLOAD_IMAGE_DIMENSION}px or smaller."
+                    )
+                return decoded, "image/gif"
             img = ImageOps.exif_transpose(img)
             if max(img.size) > MAX_UPLOAD_IMAGE_DIMENSION:
                 img.thumbnail((MAX_UPLOAD_IMAGE_DIMENSION, MAX_UPLOAD_IMAGE_DIMENSION))
@@ -477,6 +487,7 @@ def read_media_file(filename_or_url: str | None) -> tuple[bytes, str] | None:
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
+        ".gif": "image/gif",
     }.get(ext, _detect_mime_type(data))
     return data, mime
 

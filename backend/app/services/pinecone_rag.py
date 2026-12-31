@@ -80,6 +80,13 @@ def chunk_text(text: str, *, chunk_size: int = 700, overlap: int = 100) -> list[
     return chunks
 
 
+def invalidate_cached_host() -> None:
+    """Clears the cached Pinecone index host so the next call re-resolves it."""
+    global _cached_host
+    with _host_lock:
+        _cached_host = None
+
+
 def _extract_dimension() -> int:
     return MODEL_DIMENSIONS.get(config.PINECONE_EMBED_MODEL, 1024)
 
@@ -197,11 +204,17 @@ def upsert_vectors(vectors: list[dict]) -> int:
     with httpx.Client(timeout=30.0) as client:
         for i in range(0, len(vectors), batch_size):
             batch = vectors[i : i + batch_size]
-            resp = client.post(
-                f"{host}/vectors/upsert",
-                headers=_headers(),
-                json={"vectors": batch, "namespace": namespace},
-            )
+            try:
+                resp = client.post(
+                    f"{host}/vectors/upsert",
+                    headers=_headers(),
+                    json={"vectors": batch, "namespace": namespace},
+                )
+            except httpx.ConnectError:
+                invalidate_cached_host()
+                raise
+            if resp.status_code == 404:
+                invalidate_cached_host()
             if resp.status_code >= 400:
                 raise PineconeError(
                     f"Pinecone upsert failed ({resp.status_code}): {resp.text[:300]}"
@@ -216,17 +229,21 @@ def delete_by_source(source_type: str, source_id: str) -> None:
     host = get_or_create_index_host()
     namespace = config.PINECONE_NAMESPACE or "brand"
     with httpx.Client(timeout=20.0) as client:
-        resp = client.post(
-            f"{host}/vectors/delete",
-            headers=_headers(),
-            json={
-                "namespace": namespace,
-                "filter": {
-                    "source_type": {"$eq": source_type},
-                    "source_id": {"$eq": source_id},
+        try:
+            resp = client.post(
+                f"{host}/vectors/delete",
+                headers=_headers(),
+                json={
+                    "namespace": namespace,
+                    "filter": {
+                        "source_type": {"$eq": source_type},
+                        "source_id": {"$eq": source_id},
+                    },
                 },
-            },
-        )
+            )
+        except httpx.ConnectError:
+            invalidate_cached_host()
+            raise
         if resp.status_code == 404:
             # Namespace doesn't exist yet on a fresh index — nothing to delete
             return
@@ -416,16 +433,22 @@ def query_brand_context(query: str, *, top_k: int | None = None) -> list[dict]:
     [query_vec] = embed_texts([query.strip()], input_type="query")
 
     with httpx.Client(timeout=20.0) as client:
-        resp = client.post(
-            f"{host}/query",
-            headers=_headers(),
-            json={
-                "namespace": namespace,
-                "vector": query_vec,
-                "topK": k,
-                "includeMetadata": True,
-            },
-        )
+        try:
+            resp = client.post(
+                f"{host}/query",
+                headers=_headers(),
+                json={
+                    "namespace": namespace,
+                    "vector": query_vec,
+                    "topK": k,
+                    "includeMetadata": True,
+                },
+            )
+        except httpx.ConnectError:
+            invalidate_cached_host()
+            raise
+        if resp.status_code == 404:
+            invalidate_cached_host()
         if resp.status_code >= 400:
             raise PineconeError(
                 f"Pinecone query failed ({resp.status_code}): {resp.text[:300]}"
@@ -462,25 +485,31 @@ def upsert_chat_memory(*, user_id: str, session_id: str, title: str, text: str) 
     [vec] = embed_texts([text.strip()[:1200]], input_type="passage")
     vector_id = f"chat_mem:{session_id}"
     with httpx.Client(timeout=20.0) as client:
-        resp = client.post(
-            f"{host}/vectors/upsert",
-            headers=_headers(),
-            json={
-                "namespace": CHAT_MEMORY_NAMESPACE,
-                "vectors": [
-                    {
-                        "id": vector_id,
-                        "values": vec,
-                        "metadata": {
-                            "user_id": user_id,
-                            "session_id": session_id,
-                            "title": (title or "Past brainstorm")[:160],
-                            "text": text.strip()[:900],
-                        },
-                    }
-                ],
-            },
-        )
+        try:
+            resp = client.post(
+                f"{host}/vectors/upsert",
+                headers=_headers(),
+                json={
+                    "namespace": CHAT_MEMORY_NAMESPACE,
+                    "vectors": [
+                        {
+                            "id": vector_id,
+                            "values": vec,
+                            "metadata": {
+                                "user_id": user_id,
+                                "session_id": session_id,
+                                "title": (title or "Past brainstorm")[:160],
+                                "text": text.strip()[:900],
+                            },
+                        }
+                    ],
+                },
+            )
+        except httpx.ConnectError:
+            invalidate_cached_host()
+            raise
+        if resp.status_code == 404:
+            invalidate_cached_host()
         if resp.status_code >= 400:
             raise PineconeError(
                 f"Pinecone chat_memory upsert failed ({resp.status_code}): {resp.text[:300]}"
@@ -509,17 +538,23 @@ def query_chat_memory(
         }
 
     with httpx.Client(timeout=20.0) as client:
-        resp = client.post(
-            f"{host}/query",
-            headers=_headers(),
-            json={
-                "namespace": CHAT_MEMORY_NAMESPACE,
-                "vector": query_vec,
-                "topK": top_k,
-                "includeMetadata": True,
-                "filter": flt,
-            },
-        )
+        try:
+            resp = client.post(
+                f"{host}/query",
+                headers=_headers(),
+                json={
+                    "namespace": CHAT_MEMORY_NAMESPACE,
+                    "vector": query_vec,
+                    "topK": top_k,
+                    "includeMetadata": True,
+                    "filter": flt,
+                },
+            )
+        except httpx.ConnectError:
+            invalidate_cached_host()
+            raise
+        if resp.status_code == 404:
+            invalidate_cached_host()
         if resp.status_code >= 400:
             raise PineconeError(
                 f"Pinecone chat_memory query failed ({resp.status_code}): {resp.text[:300]}"
