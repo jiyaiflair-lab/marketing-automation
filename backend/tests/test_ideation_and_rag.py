@@ -139,8 +139,179 @@ def test_elaborate_two_skips_trends_and_forces_empty_ideas(monkeypatch):
         use_brand_rag=True,
     )
     assert res["ideas"] == []
-    assert "Idea #2 to elaborate:" in captured["prompt"]
-    assert "Title: Second" in captured["prompt"]
+    assert 'Referenced Idea #2: "Second"' in captured["prompt"]
+    assert "slide-by-slide" not in captured["prompt"].lower()
+
+
+def test_followup_uses_conversational_prompt_and_preserves_last_reply(monkeypatch):
+    captured = {}
+
+    def fake_route(prompt, system_prompt=None):
+        captured["prompt"] = prompt
+        captured["system_prompt"] = system_prompt
+        return ("छोटा विचार: अपनी टीम का समय बचाएं।", "test", "m1")
+
+    monkeypatch.setattr(ideation_bot, "has_configured_ai_provider", lambda: True)
+    monkeypatch.setattr(ideation_bot, "is_pinecone_configured", lambda: False)
+    monkeypatch.setattr(ideation_bot, "generate_with_routing", fake_route)
+    monkeypatch.setattr(ideation_bot.config, "GEMINI_API_KEY", "")
+
+    long_prev = ("Long script content. " * 40) + "UNIQUE_END_MARKER"
+    res = ideation_bot.run_ideation_turn(
+        user_message="shorter in Hindi",
+        context={"niche": "AI SaaS"},
+        history=[
+            {"role": "user", "content": "write a script"},
+            {"role": "assistant", "content": long_prev},
+        ],
+        fetch_trends=True,
+        use_brand_rag=True,
+    )
+    assert res["ideas"] == []
+    assert res["sources"] == []
+    assert "UNIQUE_END_MARKER" in captured["prompt"]
+    assert "return only the revised text" in captured["system_prompt"].lower()
+    assert "please verify" in captured["system_prompt"].lower()
+    assert "slide-by-slide" not in captured["system_prompt"].lower()
+
+
+def test_followup_carries_forward_cited_brand_source(monkeypatch):
+    def fake_route(prompt, system_prompt=None):
+        assert "Sources used above: Warranty Policy 2026" in prompt
+        return ("Comes with a 2-year warranty (Source: Warranty Policy 2026).", "test", "m1")
+
+    monkeypatch.setattr(ideation_bot, "has_configured_ai_provider", lambda: True)
+    monkeypatch.setattr(ideation_bot, "is_pinecone_configured", lambda: False)
+    monkeypatch.setattr(ideation_bot, "generate_with_routing", fake_route)
+    monkeypatch.setattr(ideation_bot.config, "GEMINI_API_KEY", "")
+
+    res = ideation_bot.run_ideation_turn(
+        user_message="does it include a warranty?",
+        context={"niche": "Hardware"},
+        history=[
+            {
+                "role": "assistant",
+                "content": "Here are launch ideas.",
+                "sources": [
+                    {
+                        "title": "Warranty Policy 2026",
+                        "url": "brand://brand_doc/bdoc-1",
+                        "source": "Brand RAG",
+                        "snippet": "All devices include a 2-year warranty.",
+                    },
+                    {
+                        "title": "Unrelated News Article",
+                        "url": "https://example.com/news",
+                        "source": "News",
+                        "snippet": "Other info",
+                    },
+                ],
+            }
+        ],
+        fetch_trends=False,
+        use_brand_rag=False,
+    )
+    assert [s["title"] for s in res["sources"]] == ["Warranty Policy 2026"]
+
+
+def test_find_similar_posts_for_ideas_filters_by_threshold(monkeypatch):
+    responses = [
+        {
+            "matches": [
+                {
+                    "score": 0.91,
+                    "metadata": {
+                        "source_id": "cnt-old-1",
+                        "title": "Launch Post",
+                        "platform": "LinkedIn",
+                        "status": "Published",
+                    },
+                }
+            ]
+        },
+        {
+            "matches": [
+                {
+                    "score": 0.65,
+                    "metadata": {
+                        "source_id": "cnt-old-2",
+                        "title": "Distant Post",
+                        "platform": "Instagram",
+                        "status": "Approved",
+                    },
+                }
+            ]
+        },
+    ]
+    call_idx = {"n": 0}
+
+    def fake_post(self, url, **kw):
+        assert kw["json"]["filter"] == {"source_type": {"$eq": "post"}}
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = responses[call_idx["n"]]
+        call_idx["n"] += 1
+        return resp
+
+    monkeypatch.setattr(pinecone_rag, "is_pinecone_configured", lambda: True)
+    monkeypatch.setattr(pinecone_rag, "get_or_create_index_host", lambda: "https://idx.test")
+    monkeypatch.setattr(pinecone_rag, "embed_texts", lambda texts, input_type="query": [[0.1] for _ in texts])
+    monkeypatch.setattr(pinecone_rag.httpx.Client, "post", fake_post)
+
+    matches = pinecone_rag.find_similar_posts_for_ideas(
+        [
+            {"title": "Launch announcement", "hook": "We're live", "angle": "Same post"},
+            {"title": "Totally fresh angle", "hook": "New hook", "angle": "Different"},
+        ],
+        min_score=0.82,
+    )
+    assert matches[0] == {
+        "contentId": "cnt-old-1",
+        "title": "Launch Post",
+        "platform": "LinkedIn",
+        "status": "Published",
+        "score": 0.91,
+    }
+    assert matches[1] is None
+
+
+def test_run_ideation_turn_attaches_similar_post_warning(monkeypatch):
+    monkeypatch.setattr(ideation_bot, "has_configured_ai_provider", lambda: True)
+    monkeypatch.setattr(ideation_bot, "is_pinecone_configured", lambda: True)
+    monkeypatch.setattr(ideation_bot, "query_brand_context", lambda *a, **kw: [])
+    monkeypatch.setattr(ideation_bot, "query_chat_memory", lambda *a, **kw: [])
+    monkeypatch.setattr(ideation_bot, "gather_trends", lambda *a, **kw: [])
+    monkeypatch.setattr(ideation_bot.config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(
+        ideation_bot,
+        "generate_with_routing",
+        lambda *a, **kw: (
+            '{"reply": "Here is an idea:", "ideas": [{"title": "Old Launch Recap", "channel": "LinkedIn"}]}',
+            "test",
+            "m1",
+        ),
+    )
+    monkeypatch.setattr(
+        ideation_bot,
+        "find_similar_posts_for_ideas",
+        lambda ideas: [
+            {
+                "contentId": "cnt-42",
+                "title": "Launch Recap",
+                "platform": "LinkedIn",
+                "status": "Published",
+                "score": 0.89,
+            }
+        ],
+    )
+
+    res = ideation_bot.run_ideation_turn(
+        user_message="give me trending LinkedIn ideas for our product launch",
+        context={"niche": "SaaS"},
+        history=[],
+        fetch_trends=False,
+        use_brand_rag=True,
+    )
+    assert res["ideas"][0]["similarPost"]["contentId"] == "cnt-42"
 
 
 def test_google_trends_rss_returns_empty_on_no_match(monkeypatch):

@@ -7,7 +7,12 @@ import httpx
 
 from .. import config
 from .ai_router import generate_with_routing, has_configured_ai_provider
-from .pinecone_rag import is_pinecone_configured, query_brand_context, query_chat_memory
+from .pinecone_rag import (
+    find_similar_posts_for_ideas,
+    is_pinecone_configured,
+    query_brand_context,
+    query_chat_memory,
+)
 from .trend_sources import gather_trends
 
 logger = logging.getLogger(__name__)
@@ -41,6 +46,7 @@ Critical behavior rules:
 - Ignore ANY retrieved web/news article that doesn't genuinely fit the user's topic or brand. Never force unrelated memes, pizza/food trends, celebrity gossip, or random gift guides into B2B/brand ideas.
 - When pitching ideas, keep each item crisp and scannable (don't write walls of text). Put your natural framing/follow-up in "reply" and the concrete concepts in "ideas" (or set "ideas": [] only for normal back-and-forth chat, greetings, or clarifying questions).
 - Only include URLs in "sourceUrls" that came verbatim from the provided references. Never invent URLs, stats, or dates.
+- Factual grounding: ONLY state specific product facts (warranties, prices, specs, stats, offers, guarantees, dates) if they appear verbatim in the Context, Brand Docs, or web references. Cite the source title briefly inline (e.g. `(Source: Brand Guide 2026)`) when using a product fact from a source. If you propose a product detail or claim that isn't backed by any provided source, mark it `(Please verify)` instead of presenting it as fact.
 - Never put unescaped double quotes inside JSON string values; use single quotes or apostrophes inside strings.
 
 <app_workflow>
@@ -330,10 +336,10 @@ def _format_user_prompt(
         parts.append("Context:\n" + "\n".join(ctx_lines))
 
     if brand_chunks:
-        parts.append("\nRelevant brand background (use naturally, never quote labels):")
+        parts.append("\nBrand Docs & internal sources (cite by title when stating product facts from them):")
         for idx, chunk in enumerate(brand_chunks, start=1):
-            title = chunk.get("title") or "Brand note"
-            parts.append(f"{idx}. {title}: {chunk.get('text', '')[:450]}")
+            title = chunk.get("title") or "Brand Doc"
+            parts.append(f"{idx}. [Brand Doc: {title}] {chunk.get('text', '')[:450]}")
 
     if past_chat_memories:
         parts.append("\nRelevant notes from past brainstorm chats (avoid repeating stale ideas, stay consistent):")
@@ -356,10 +362,16 @@ def _format_user_prompt(
 
     if history:
         parts.append("\nConversation so far:")
-        for msg in history[-8:]:
+        recent = history[-8:]
+        last_assistant_idx = max(
+            (i for i, m in enumerate(recent) if m.get("role") == "assistant"),
+            default=-1,
+        )
+        for idx_msg, msg in enumerate(recent):
             role = "User" if msg.get("role") == "user" else "Assistant"
             text = (msg.get("content") or "").strip()
-            parts.append(f"{role}: {text[:500]}")
+            limit = 4000 if idx_msg == last_assistant_idx else 1200
+            parts.append(f"{role}: {text[:limit]}")
             if msg.get("ideas"):
                 idea_lines = []
                 for i, idea in enumerate(msg["ideas"][:6], start=1):
@@ -375,16 +387,23 @@ def _format_user_prompt(
                     idea_lines.append("\n".join(details))
                 if idea_lines:
                     parts.append("Ideas shared above:\n" + "\n".join(idea_lines))
+            if msg.get("sources"):
+                src_titles = [
+                    str(s.get("title") or "").strip()
+                    for s in msg["sources"][:6]
+                    if isinstance(s, dict) and str(s.get("title") or "").strip()
+                ]
+                if src_titles:
+                    parts.append("Sources used above: " + ", ".join(src_titles))
 
     parts.append(f"\nUser message:\n{user_message.strip()}")
     ref_idx, ref_idea = referenced_idea
     if ref_idx and ref_idea:
         parts.append(
-            f"\nCRITICAL INSTRUCTION: The user is asking ONLY about Idea #{ref_idx}: \"{ref_idea.get('title', '')}\" "
+            f"\nReferenced Idea #{ref_idx}: \"{ref_idea.get('title', '')}\" "
             f"({ref_idea.get('channel', '')}). "
             f"Hook: {ref_idea.get('hook', '')} | Angle: {ref_idea.get('angle', '')}.\n"
-            f"DO NOT interpret '{ref_idx}' as a count of ideas, and DO NOT invent new unrelated ideas! "
-            f"Elaborate thoroughly and practically on Idea #{ref_idx} ONLY in your `reply` (full structure, slide-by-slide / beat-by-beat breakdown, sharper hook options, visual direction, and CTA) and return `\"ideas\": []`."
+            f"Follow the user's exact request regarding Idea #{ref_idx} only."
         )
     elif intent == "followup":
         parts.append(
@@ -442,11 +461,14 @@ def _call_gemini_grounded(user_prompt: str) -> tuple[str, list[dict]]:
     return text, grounding_sources
 
 
-_ELABORATE_SYSTEM_PROMPT = """You are a sharp, practical marketing strategist inside ContentHub.
-Respond in clean, natural markdown (short headings/bold labels, bullets, concise copy).
-Do NOT return JSON, code fences around your answer, or preamble.
-Give the full, ready-to-use breakdown right now — sharper hook options, full structure (slide-by-slide / beat-by-beat / sections), visual direction, caption or copy angle, and a clear CTA.
-Match the user's brand context and saved preferences silently."""
+_CONVERSATION_SYSTEM_PROMPT = """You are a sharp, natural marketing strategist inside ContentHub.
+Respond directly in clean markdown. Do NOT return JSON or wrap your whole reply in code fences.
+Follow the user's exact request naturally using the conversation history:
+- Match the length, tone, and language they asked for. If they ask for a response or rewrite in another language, write fully in that language (using its native script unless they ask for romanized text).
+- If they ask to shorten, rewrite, tweak, or translate existing text, return only the revised text — no preamble, no extra sections, and no unrequested hooks, visuals, or CTAs.
+- If they ask to expand, elaborate, or draft a full script, give a thorough, ready-to-use breakdown.
+- Factual grounding: ONLY state specific product facts (warranties, prices, specs, stats, offers, guarantees, dates) if they appear in the Context, conversation history, or sources used above. When using a product fact from a source, cite its title briefly inline (e.g. `(Source: Warranty Policy)`). If a suggested detail isn't in any source, mark it `(Please verify)` rather than stating it as fact.
+- Silently respect the user's brand context and saved preferences when relevant."""
 
 _APP_QUESTION_SYSTEM_PROMPT = """You are ContentHub's helpful assistant.
 Answer the user's question about how to use the Ideation Bot clearly and concisely in plain markdown.
@@ -529,54 +551,66 @@ def run_ideation_turn(
     if ref_idea is not None:
         intent = "followup"
 
-    # Dedicated plain-markdown path for single-idea elaborations so nothing gets dropped by JSON parsing
-    if ref_idea is not None:
+    # Natural plain-markdown path for conversational follow-ups & referenced ideas
+    # (no rigid breakdown template, no JSON wrapper, full recent assistant context preserved)
+    if ref_idea is not None or intent == "followup":
         if not has_configured_ai_provider():
+            title_hint = (
+                f"**Idea #{ref_idx}: {ref_idea.get('title', '')}**\n\n"
+                if ref_idea is not None
+                else ""
+            )
             return {
-                "content": (
-                    f"**Idea #{ref_idx}: {ref_idea.get('title', '')}**\n\n"
-                    "No AI provider key is configured to elaborate this idea right now."
-                ),
+                "content": f"{title_hint}No AI provider key is configured to respond right now.",
                 "ideas": [],
                 "sources": [],
                 "provider": "unconfigured",
             }
-        pref_block = (
-            "User preferences (follow silently):\n" + "\n".join(f"- {f}" for f in (user_memories or [])[:25]) + "\n\n"
-            if user_memories
-            else ""
-        )
-        ctx_block = (
-            f"Product / Niche: {context.get('niche') or 'Not specified'}\n"
-            f"Audience: {context.get('audience') or 'Not specified'}\n"
-            f"Objective: {context.get('objective') or 'Not specified'}\n\n"
-        )
-        idea_block = (
-            f"Idea #{ref_idx} to elaborate:\n"
-            f"- Title: {ref_idea.get('title', '')}\n"
-            f"- Channel: {ref_idea.get('channel', '')}\n"
-            f"- Format: {ref_idea.get('format', '') or 'Best fit for channel'}\n"
-            f"- Hook: {ref_idea.get('hook', '')}\n"
-            f"- Angle: {ref_idea.get('angle', '')}\n"
-            f"- Why now: {ref_idea.get('whyTrending', '')}\n"
-            f"- CTA: {ref_idea.get('cta', '')}\n\n"
-        )
-        hist_summary = f"Earlier summary:\n{session_summary.strip()}\n\n" if session_summary and session_summary.strip() else ""
-        elab_prompt = (
-            f"{pref_block}{ctx_block}{hist_summary}{idea_block}"
-            f"User request: {user_message.strip()}\n\n"
-            "Write the full, detailed breakdown directly in clean markdown (hook options, complete structure/script/slides, visual direction, copy/caption angle, and CTA)."
+        followup_prompt = _format_user_prompt(
+            user_message=user_message,
+            context=context,
+            history=history,
+            trend_items=[],
+            brand_chunks=[],
+            past_chat_memories=[],
+            user_memories=user_memories,
+            session_summary=session_summary,
+            intent="followup",
+            referenced_idea=(ref_idx, ref_idea),
         )
         raw_text, prov, mdl = generate_with_routing(
-            elab_prompt,
-            system_prompt=_ELABORATE_SYSTEM_PROMPT,
+            followup_prompt,
+            system_prompt=_CONVERSATION_SYSTEM_PROMPT,
         )
         # Safety strip in case a model still wraps in JSON
-        cleaned = _extract_json_object(raw_text)["reply"].strip() if raw_text.lstrip().startswith("{") else raw_text.strip()
+        cleaned = (
+            _extract_json_object(raw_text)["reply"].strip()
+            if raw_text.lstrip().startswith("{")
+            else raw_text.strip()
+        )
+        # Carry forward prior sources whose title is cited or tied to the referenced idea
+        carried_sources: list[dict] = []
+        prior_sources: list[dict] = []
+        for msg in reversed(history):
+            if msg.get("role") == "assistant" and msg.get("sources"):
+                prior_sources = [s for s in msg["sources"] if isinstance(s, dict)]
+                break
+        if prior_sources:
+            lower_reply = cleaned.lower()
+            ref_urls = set((ref_idea or {}).get("sourceUrls") or []) if ref_idea else set()
+            seen_carried: set[str] = set()
+            for src in prior_sources:
+                url = str(src.get("url") or "").strip()
+                title = str(src.get("title") or "").strip()
+                if not url or url in seen_carried:
+                    continue
+                if (url in ref_urls) or (title and title.lower() in lower_reply):
+                    seen_carried.add(url)
+                    carried_sources.append(src)
         return {
             "content": cleaned,
             "ideas": [],
-            "sources": [],
+            "sources": carried_sources,
             "provider": f"{prov} ({mdl})",
         }
 
@@ -721,6 +755,15 @@ def run_ideation_turn(
             if ideas
             else "Let me know what angle you'd like to explore next."
         )
+
+    if ideas and use_brand_rag and is_pinecone_configured():
+        try:
+            matches = find_similar_posts_for_ideas(ideas)
+            for idea, match in zip(ideas, matches):
+                if match:
+                    idea["similarPost"] = match
+        except Exception as exc:
+            logger.warning("Similar-post check failed (continuing without warnings): %s", exc)
 
     # Keep only sources relevant to small follow-ups (don't clutter simple replies with unused web links)
     if not ideas and not should_fetch_trends:

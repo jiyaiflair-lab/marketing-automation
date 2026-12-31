@@ -523,6 +523,14 @@ class IdeationContext(BaseModel):
     region: str = Field(default="US", max_length=8)
 
 
+class IdeationSimilarPost(BaseModel):
+    contentId: str = ""
+    title: str
+    platform: str = ""
+    status: str = ""
+    score: float = 0.0
+
+
 class IdeationIdea(BaseModel):
     id: str = ""
     title: str
@@ -533,6 +541,7 @@ class IdeationIdea(BaseModel):
     format: str = ""
     cta: str = ""
     sourceUrls: list[str] = Field(default_factory=list)
+    similarPost: IdeationSimilarPost | None = None
 
 
 class IdeationSourceItem(BaseModel):

@@ -474,6 +474,82 @@ def query_brand_context(query: str, *, top_k: int | None = None) -> list[dict]:
     return results
 
 
+SIMILAR_POST_THRESHOLD = 0.82
+
+
+def find_similar_posts_for_ideas(
+    ideas: list[dict],
+    *,
+    min_score: float = SIMILAR_POST_THRESHOLD,
+) -> list[dict | None]:
+    """Checks each generated idea against indexed old posts in Pinecone in one batched embed call."""
+    if not is_pinecone_configured() or not ideas:
+        return [None] * len(ideas)
+
+    texts = [
+        " — ".join(
+            part
+            for part in (
+                str(i.get("title") or "").strip(),
+                str(i.get("hook") or "").strip(),
+                str(i.get("angle") or "").strip(),
+            )
+            if part
+        )[:600]
+        for i in ideas
+    ]
+    non_empty_indices = [idx for idx, txt in enumerate(texts) if txt]
+    results: list[dict | None] = [None] * len(ideas)
+    if not non_empty_indices:
+        return results
+
+    host = get_or_create_index_host()
+    namespace = config.PINECONE_NAMESPACE or "brand"
+    vectors = embed_texts([texts[idx] for idx in non_empty_indices], input_type="query")
+
+    with httpx.Client(timeout=20.0) as client:
+        for idx, vec in zip(non_empty_indices, vectors):
+            try:
+                resp = client.post(
+                    f"{host}/query",
+                    headers=_headers(),
+                    json={
+                        "namespace": namespace,
+                        "vector": vec,
+                        "topK": 1,
+                        "includeMetadata": True,
+                        "filter": {"source_type": {"$eq": "post"}},
+                    },
+                )
+            except httpx.ConnectError:
+                invalidate_cached_host()
+                raise
+            if resp.status_code == 404:
+                invalidate_cached_host()
+                continue
+            if resp.status_code >= 400:
+                raise PineconeError(
+                    f"Pinecone similar-post query failed ({resp.status_code}): {resp.text[:300]}"
+                )
+            matches = resp.json().get("matches") or []
+            if not matches:
+                continue
+            best = matches[0]
+            score = float(best.get("score") or 0.0)
+            if score < min_score:
+                continue
+            meta = best.get("metadata") or {}
+            results[idx] = {
+                "contentId": str(meta.get("source_id") or ""),
+                "title": str(meta.get("title") or "Existing post"),
+                "platform": str(meta.get("platform") or ""),
+                "status": str(meta.get("status") or ""),
+                "score": round(score, 3),
+            }
+
+    return results
+
+
 CHAT_MEMORY_NAMESPACE = "chat_memory"
 
 

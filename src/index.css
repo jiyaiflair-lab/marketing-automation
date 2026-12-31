@@ -16,6 +16,18 @@
     color-scheme: dark;
   }
 
+  /* Keep browser-autofilled inputs readable in dark mode */
+  html.dark input:-webkit-autofill,
+  html.dark input:-webkit-autofill:hover,
+  html.dark input:-webkit-autofill:focus,
+  html.dark textarea:-webkit-autofill,
+  html.dark select:-webkit-autofill {
+    -webkit-text-fill-color: #f1f5f9;
+    -webkit-box-shadow: 0 0 0px 1000px #020617 inset;
+    caret-color: #f1f5f9;
+    transition: background-color 9999s ease-in-out 0s;
+  }
+
   body {
     @apply bg-[#F8FAFC] text-slate-900 selection:bg-indigo-500/15 selection:text-indigo-900 dark:bg-[#080C16] dark:text-slate-100 dark:selection:bg-indigo-400/20 dark:selection:text-indigo-200 transition-colors duration-200;
   }

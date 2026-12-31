@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   ChevronDown,
@@ -241,6 +242,16 @@ export function IdeationBotPage() {
         ...prev.map((m) => (m.message_id === tempUserId ? response.userMessage : m)),
         response.assistantMessage,
       ])
+      if (
+        response.assistantMessage?.sources?.some((s) =>
+          String(s.url || '').startsWith('brand://')
+        )
+      ) {
+        setExpandedSourcesIds((prev) => ({
+          ...prev,
+          [response.assistantMessage.message_id]: true,
+        }))
+      }
     } catch (error) {
       setMessages((prev) => prev.filter((m) => m.message_id !== tempUserId))
       if (!textOverride) setInput(text)
@@ -588,7 +599,7 @@ export function IdeationBotPage() {
               value={newMemoryFact}
               onChange={(e) => setNewMemoryFact(e.target.value)}
               placeholder="e.g. No emojis, B2B tone"
-              className="h-7 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="h-7 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 dark:focus:bg-slate-900"
             />
             <button
               type="submit"
@@ -833,6 +844,29 @@ export function IdeationBotPage() {
                                 <p className="text-xs text-slate-500 dark:text-slate-400">
                                   {idea.whyTrending}
                                 </p>
+                              )}
+                              {idea.similarPost && (
+                                <div className="mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200/90 bg-amber-50/80 px-2.5 py-1 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  <span>
+                                    Similar to existing post:{' '}
+                                    {idea.similarPost.contentId ? (
+                                      <Link
+                                        to={`/library?contentId=${encodeURIComponent(idea.similarPost.contentId)}`}
+                                        className="font-semibold underline decoration-amber-400 underline-offset-2 hover:text-amber-900 dark:hover:text-amber-200"
+                                      >
+                                        {idea.similarPost.title}
+                                      </Link>
+                                    ) : (
+                                      <span className="font-semibold">{idea.similarPost.title}</span>
+                                    )}
+                                    {idea.similarPost.platform ? ` · ${idea.similarPost.platform}` : ''}
+                                    {idea.similarPost.status ? ` (${idea.similarPost.status})` : ''}
+                                    {idea.similarPost.score
+                                      ? ` · ${Math.round(idea.similarPost.score * 100)}% match`
+                                      : ''}
+                                  </span>
+                                </div>
                               )}
                               <div className="flex items-center gap-3 pt-0.5 text-[11px] text-slate-400">
                                 <button

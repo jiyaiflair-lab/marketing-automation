@@ -196,7 +196,12 @@ def chat_ideation_session(
         .order_by(IdeationMessage.created_at.asc())
     ).scalars().all()
     history = [
-        {"role": m.role, "content": m.content, "ideas": m.ideas or []}
+        {
+            "role": m.role,
+            "content": m.content,
+            "ideas": m.ideas or [],
+            "sources": m.sources or [],
+        }
         for m in prior_rows
     ]
 
